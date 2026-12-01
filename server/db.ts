@@ -86,7 +86,34 @@ CREATE TABLE IF NOT EXISTS expenses (
   deleted_at INTEGER, deleted_by TEXT
 );
 CREATE INDEX IF NOT EXISTS expenses_day ON expenses(day);
+CREATE TABLE IF NOT EXISTS suppliers (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, contact TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+  phone2 TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', gstin TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS supplier_products (
+  supplier_id TEXT NOT NULL REFERENCES suppliers(id), product_id TEXT NOT NULL REFERENCES products(id),
+  last_cost INTEGER NOT NULL DEFAULT 0, last_day TEXT NOT NULL DEFAULT '', PRIMARY KEY (supplier_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS supplier_products_p ON supplier_products(product_id);
+CREATE TABLE IF NOT EXISTS price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id TEXT NOT NULL, ts INTEGER NOT NULL, day TEXT NOT NULL,
+  old_price INTEGER NOT NULL, new_price INTEGER NOT NULL, old_cost INTEGER NOT NULL, new_cost INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '', staff_name TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS price_history_p ON price_history(product_id, ts);
+CREATE TABLE IF NOT EXISTS product_aliases (
+  norm TEXT NOT NULL, supplier_id TEXT NOT NULL DEFAULT '', product_id TEXT NOT NULL, PRIMARY KEY (norm, supplier_id)
+);
 `;
+
+/** Columns added after the first release. Safe to run on every start. */
+const COLUMNS: [string, string, string][] = [
+  ['stock_in', 'supplier_id', "TEXT NOT NULL DEFAULT ''"],
+  ['settings', 'default_gst', 'INTEGER NOT NULL DEFAULT 18'],
+  ['settings', 'markup', 'INTEGER NOT NULL DEFAULT 25'],
+  ['settings', 'cover_days', 'INTEGER NOT NULL DEFAULT 30'],
+];
 
 export type Row = Record<string, any>;
 
@@ -95,7 +122,18 @@ export function openDb(file: string) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;');
   db.exec(SCHEMA);
-  db.prepare(`INSERT OR IGNORE INTO meta (k, v) VALUES ('schema', '1')`).run();
+  for (const [t, c, def] of COLUMNS) {
+    const has = (db.prepare(`PRAGMA table_info(${t})`).all() as Row[]).some((r) => r.name === c);
+    if (!has) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+  }
+  // link stock entries made before suppliers existed to supplier records
+  const orphan = db.prepare(`SELECT DISTINCT supplier FROM stock_in WHERE supplier <> '' AND supplier_id = ''`).all() as Row[];
+  for (const o of orphan) {
+    let s = db.prepare('SELECT id FROM suppliers WHERE name = ?').get(o.supplier) as Row | undefined;
+    if (!s) { const id = uid('v'); db.prepare('INSERT INTO suppliers (id, name, created_at) VALUES (?, ?, ?)').run(id, o.supplier, Date.now()); s = { id }; }
+    db.prepare('UPDATE stock_in SET supplier_id = ? WHERE supplier = ? AND supplier_id = \'\'').run(s.id, o.supplier);
+  }
+  db.prepare(`INSERT OR REPLACE INTO meta (k, v) VALUES ('schema', '2')`).run();
   return db;
 }
 

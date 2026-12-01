@@ -14,7 +14,7 @@ const TZS = (Intl as any).supportedValuesOf ? new Set<string>((Intl as any).supp
 export async function adminRoutes(app: FastifyInstance, { db, bus, today }: Deps) {
   app.get('/api/settings', async (req): Promise<Shop> => {
     need(req);   // cashiers need the shop details to print bills
-    const s = one(db, 'SELECT name, addr, phone, gstin, prefix, footer, tz, paper FROM settings WHERE id = 1');
+    const s = one(db, 'SELECT name, addr, phone, gstin, prefix, footer, tz, paper, default_gst, markup, cover_days FROM settings WHERE id = 1');
     if (!s) throw new HttpError(409, 'This shop is not set up yet.');
     return s as Shop;
   });
@@ -30,8 +30,12 @@ export async function adminRoutes(app: FastifyInstance, { db, bus, today }: Deps
       footer: z.string().trim().max(140).default(''),
       tz: z.string().refine((t) => !TZS || TZS.has(t) || t === 'UTC', 'Pick a valid time zone.').default('Asia/Kolkata'),
       paper: z.enum(['a5', 'a4', '80mm']).default('a5'),
+      default_gst: z.number().refine((g) => [0, 5, 12, 18, 28].includes(g), 'Pick a GST rate.').default(18),
+      markup: z.number().int().min(0, 'The margin cannot be negative.').max(500).default(25),
+      cover_days: z.number().int().min(3, 'Keep at least 3 days of stock.').max(180).default(30),
     }).parse(req.body);
-    run(db, 'UPDATE settings SET name = ?, addr = ?, phone = ?, gstin = ?, prefix = ?, footer = ?, tz = ?, paper = ? WHERE id = 1', b.name, b.addr, b.phone, b.gstin, b.prefix, b.footer, b.tz, b.paper);
+    run(db, 'UPDATE settings SET name = ?, addr = ?, phone = ?, gstin = ?, prefix = ?, footer = ?, tz = ?, paper = ?, default_gst = ?, markup = ?, cover_days = ? WHERE id = 1',
+      b.name, b.addr, b.phone, b.gstin, b.prefix, b.footer, b.tz, b.paper, b.default_gst, b.markup, b.cover_days);
     bus.emit(['settings']);
     return { ok: true };
   });
@@ -103,12 +107,12 @@ export async function adminRoutes(app: FastifyInstance, { db, bus, today }: Deps
   /** A consistent copy of the whole database, safe to take while the shop is billing. */
   app.get('/api/backup', async (req, reply) => {
     needOwner(req);
-    const file = join(tmpdir(), `galla-backup-${process.pid}-${Date.now()}.db`);
+    const file = join(tmpdir(), `rivetra-backup-${process.pid}-${Date.now()}.db`);
     try {
       db.prepare('VACUUM INTO ?').run(file);
       const buf = readFileSync(file);
       reply.header('Content-Type', 'application/vnd.sqlite3');
-      reply.header('Content-Disposition', `attachment; filename="galla-backup-${today()}.db"`);
+      reply.header('Content-Disposition', `attachment; filename="rivetra-backup-${today()}.db"`);
       reply.header('Cache-Control', 'no-store');
       return reply.send(buf);
     } finally {

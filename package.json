@@ -15,7 +15,9 @@
     "start": "node --disable-warning=ExperimentalWarning dist/server.mjs",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prebuild": "node scripts/copy-ocr.mjs",
+    "predev": "node scripts/copy-ocr.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
@@ -24,10 +26,14 @@
     "@fontsource/barlow": "^5.3.0",
     "@fontsource/barlow-condensed": "^5.3.0",
     "@tanstack/react-query": "^5.108.4",
+    "@tesseract.js-data/eng": "^1.0.0",
     "fastify": "^5.12.8",
     "jspdf": "^4.2.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.20",
+    "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

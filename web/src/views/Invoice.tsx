@@ -13,23 +13,24 @@ export const payLabel = (p: Pay) => p.mode === 'split'
 export function InvoiceView({ s, shop }: { s: Sale; shop: Shop }) {
   const split = rateSplit(s.lines);
   const c = s.cust;
+  const gst = !!shop.gstin;   // without a GSTIN the shop issues a plain bill, not a tax invoice
   return (
     <div className="inv">
       <div className="top">
         <div><h3>{shop.name}</h3><div className="small">{shop.addr}</div><div className="small">{[shop.phone && 'Phone ' + shop.phone, shop.gstin && 'GSTIN ' + shop.gstin].filter(Boolean).join('  ')}</div></div>
-        <div style={{ textAlign: 'right' }}><b>Tax invoice {s.no}</b><div className="small">{fmtDY(s.d)}, {fmtT(s.ts)}</div><div className="small">Billed by {s.byName}</div></div>
+        <div style={{ textAlign: 'right' }}><b>{gst ? 'Tax invoice' : 'Bill'} {s.no}</b><div className="small">{fmtDY(s.d)}, {fmtT(s.ts)}</div><div className="small">Billed by {s.byName}</div></div>
       </div>
       {(c.name || c.phone || c.gstin) && <div className="small"><b>Customer</b> {[c.name, c.phone, c.gstin && 'GSTIN ' + c.gstin].filter(Boolean).join(', ')}</div>}
       <table>
-        <thead><tr><th>No.</th><th>Item</th><th className="hsn">HSN</th><th className="r">Qty</th><th className="r">Rate</th><th className="r gstc">GST</th><th className="r">Amount</th></tr></thead>
+        <thead><tr><th>No.</th><th>Item</th>{gst && <th className="hsn">HSN</th>}<th className="r">Qty</th><th className="r">Rate</th>{gst && <th className="r gstc">GST</th>}<th className="r">Amount</th></tr></thead>
         <tbody>{s.lines.map((l, i) => (
-          <tr key={i}><td>{i + 1}</td><td>{l.n}</td><td className="hsn">{l.hsn}</td><td className="r">{qf(l.q)} {l.u}</td><td className="r">{fmt(l.r)}</td><td className="r gstc">{l.g}%</td><td className="r">{fmt(Math.round(l.q * l.r))}</td></tr>
+          <tr key={i}><td>{i + 1}</td><td>{l.n}</td>{gst && <td className="hsn">{l.hsn}</td>}<td className="r">{qf(l.q)} {l.u}</td><td className="r">{fmt(l.r)}</td>{gst && <td className="r gstc">{l.g}%</td>}<td className="r">{fmt(Math.round(l.q * l.r))}</td></tr>
         ))}</tbody>
       </table>
       <div className="sumr">
         <div className="small" style={{ flex: 1, minWidth: 220 }}>
-          <table><thead><tr><th>GST rate</th><th className="r">Taxable</th><th className="r">CGST</th><th className="r">SGST</th></tr></thead>
-            <tbody>{split.map((r) => <tr key={r.g}><td>{r.g}%</td><td className="r">{fmt(r.tx)}</td><td className="r">{fmt(r.cgst)}</td><td className="r">{fmt(r.sgst)}</td></tr>)}</tbody></table>
+          {gst && <table><thead><tr><th>GST rate</th><th className="r">Taxable</th><th className="r">CGST</th><th className="r">SGST</th></tr></thead>
+            <tbody>{split.map((r) => <tr key={r.g}><td>{r.g}%</td><td className="r">{fmt(r.tx)}</td><td className="r">{fmt(r.cgst)}</td><td className="r">{fmt(r.sgst)}</td></tr>)}</tbody></table>}
           <div style={{ marginTop: 6 }}>{inWords(s.total)}</div>
         </div>
         <div className="tot num">
@@ -66,7 +67,7 @@ export async function billPDF(s: Sale, sh: Shop) {
   const X = (x: number) => M + (x - M) * k;
   let y = 14;
   const T = (t: string | string[] | number, x: number, yy: number, o?: any) => doc.text(typeof t === 'number' ? String(t) : t, x, yy, o || {});
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); T(sh.name, M, y); doc.setFontSize(10); T('TAX INVOICE', R, y, { align: 'right' });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); T(sh.name, M, y); doc.setFontSize(10); T(sh.gstin ? 'TAX INVOICE' : 'BILL', R, y, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); y += 5;
   doc.splitTextToSize(sh.addr || '', 80 * k).forEach((l: string) => { T(l, M, y); y += 3.6; });
   T([sh.phone ? 'Phone ' + sh.phone : '', sh.gstin ? 'GSTIN ' + sh.gstin : ''].filter(Boolean).join('   '), M, y);
@@ -92,8 +93,11 @@ export async function billPDF(s: Sale, sh: Shop) {
   doc.setFontSize(10); tr('Total  Rs.', m(s.total), true); doc.setFontSize(8);
   if (s.credit) tr('Less return ' + s.credit.no, '- ' + m(s.credit.amt));
   tr(s.refund ? 'Refunded in cash' : 'Paid by ' + payLabel(s.pay).replace(/₹/g, 'Rs.'), s.refund ? m(s.refund) : '');
-  let yl = y0; doc.setFont('helvetica', 'bold'); T('GST', M, yl); T('Taxable', X(40), yl, { align: 'right' }); T('CGST', X(58), yl, { align: 'right' }); T('SGST', X(76), yl, { align: 'right' }); yl += 4; doc.setFont('helvetica', 'normal');
-  rateSplit(s.lines).forEach((r) => { T(r.g + '%', M, yl); T(m(r.tx), X(40), yl, { align: 'right' }); T(m(r.cgst), X(58), yl, { align: 'right' }); T(m(r.sgst), X(76), yl, { align: 'right' }); yl += 4; });
+  let yl = y0;
+  if (sh.gstin) {
+    doc.setFont('helvetica', 'bold'); T('GST', M, yl); T('Taxable', X(40), yl, { align: 'right' }); T('CGST', X(58), yl, { align: 'right' }); T('SGST', X(76), yl, { align: 'right' }); yl += 4; doc.setFont('helvetica', 'normal');
+    rateSplit(s.lines).forEach((r) => { T(r.g + '%', M, yl); T(m(r.tx), X(40), yl, { align: 'right' }); T(m(r.cgst), X(58), yl, { align: 'right' }); T(m(r.sgst), X(76), yl, { align: 'right' }); yl += 4; });
+  }
   y = Math.max(y, yl) + 3; doc.splitTextToSize(inWords(s.total), W - 2 * M).forEach((l: string) => { T(l, M, y); y += 3.8; });
   if (sh.footer) { y += 3; doc.setTextColor(90); doc.splitTextToSize(sh.footer, W - 2 * M).forEach((l: string) => { T(l, M, y); y += 3.6; }); }
   saveBlob(doc.output('blob'), 'Bill-' + s.no + '.pdf');

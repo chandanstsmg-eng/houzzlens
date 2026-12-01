@@ -14,6 +14,8 @@ import { stockRoutes } from './routes/stock.ts';
 import { moneyRoutes } from './routes/money.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { invoiceRoutes } from './routes/invoice.ts';
+import { supplierRoutes } from './routes/suppliers.ts';
+import { analyticsRoutes } from './routes/analytics.ts';
 
 export interface Deps { db: DB; bus: Bus; tz: () => string; today: () => string }
 
@@ -36,7 +38,7 @@ export async function buildApp(db: DB, opts: { webDir?: string; logger?: boolean
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'same-origin');
     reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-    reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
     return payload;
   });
 
@@ -77,10 +79,12 @@ export async function buildApp(db: DB, opts: { webDir?: string; logger?: boolean
   await moneyRoutes(app, deps);
   await adminRoutes(app, deps);
   await invoiceRoutes(app, deps);
+  await supplierRoutes(app, deps);
+  await analyticsRoutes(app, deps);
 
   app.get('/api/events', (req, reply) => {
     const c = req.ctx!;
-    bus.attach(reply, c.me.id, c.deviceId);
+    bus.attach(reply, c.me.id, c.deviceId, c.me.role);
   });
 
   const webDir = opts.webDir && resolve(opts.webDir);

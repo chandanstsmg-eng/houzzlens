@@ -13,8 +13,8 @@ export interface Cart {
 }
 export const blankCart = (): Cart => ({ lines: [], discType: 'amt', discS: '', custName: '', custPhone: '', custGstin: '', mode: 'cash', cashS: '', upiS: '', cardS: '', credit: null });
 
-export interface Recv { supplier: string; inv: string; date: string; lines: { pid: string; qs: string; cs: string }[] }
-export const blankRecv = (): Recv => ({ supplier: '', inv: '', date: '', lines: [] });
+export interface Recv { supplier: string; supplierId?: string; inv: string; date: string; lines: { pid: string; qs: string; cs: string }[] }
+export const blankRecv = (): Recv => ({ supplier: '', supplierId: '', inv: '', date: '', lines: [] });
 
 interface Work { cart: Cart; held: { cart: Cart; ts: number }[]; recv: Recv }
 const blank = (): Work => ({ cart: blankCart(), held: [], recv: blankRecv() });

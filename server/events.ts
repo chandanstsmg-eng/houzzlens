@@ -4,13 +4,19 @@ import type { FastifyReply } from 'fastify';
    and each browser refetches just that. Owners and cashiers get the same signal; the data
    itself is still fetched through the normal, role-checked API. */
 
-export type Topic = 'products' | 'sales' | 'returns' | 'stock' | 'expenses' | 'staff' | 'settings' | 'devices';
+export type Topic = 'products' | 'sales' | 'returns' | 'stock' | 'expenses' | 'staff' | 'settings' | 'devices' | 'suppliers';
 
 export class Bus {
-  private clients = new Set<{ reply: FastifyReply; staffId: string; deviceId: string }>();
+  private clients = new Set<{ reply: FastifyReply; staffId: string; deviceId: string; role: string }>();
 
-  attach(reply: FastifyReply, staffId: string, deviceId: string) {
-    const c = { reply, staffId, deviceId };
+  /** Low-stock and similar alerts go only to the owner's open screens. */
+  alertOwners(payload: { title: string; body: string }) {
+    const msg = `event: alert\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const c of this.clients) if (c.role === 'owner') c.reply.raw.write(msg);
+  }
+
+  attach(reply: FastifyReply, staffId: string, deviceId: string, role: string) {
+    const c = { reply, staffId, deviceId, role };
     reply.hijack();   // Fastify must not manage (or wait on) this never-ending response
     reply.raw.socket?.setKeepAlive(true);
     reply.raw.socket?.setNoDelay(true);

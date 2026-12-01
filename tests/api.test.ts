@@ -221,6 +221,68 @@ describe('stock and money', () => {
     expect(csv.body).toContain('Anchor Roma Switch 6A');
   });
 
+  it('suppliers: details, linked products and purchases', async () => {
+    const r = await owner.post('/api/suppliers', { name: 'Karnataka Pipes', contact: 'Imran', phone: '99000 54321', address: 'Avenue Road', productIds: [P.cement] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const t = (await owner.get('/api/bootstrap')).body.today;
+    const g = await owner.post('/api/stock-in', { supplierId: r.body.id, inv: 'KP/9', date: t, lines: [{ pid: P.switch, q: 10, cost: 3200 }] });
+    expect(g.status, JSON.stringify(g.body)).toBe(200);
+    expect(g.body.costChanged).toEqual([{ pid: P.switch, name: 'Anchor Roma Switch 6A', old: 3100, now: 3200 }]);
+    const d = (await owner.get(`/api/suppliers/${r.body.id}`)).body;
+    expect(d.phone).toBe('99000 54321');
+    expect(d.items.map((p: any) => p.id).sort()).toEqual([P.cement, P.switch].sort());
+    expect(d.purchases.length).toBe(1);
+    expect(d.purchased).toBe(32000);
+    // the cost change is in the price history
+    const h = (await owner.get(`/api/products/${P.switch}/prices`)).body;
+    expect(h[0]).toMatchObject({ oldCost: 3100, newCost: 3200, oldPrice: 4500, newPrice: 4500 });
+    // duplicate names are refused
+    expect((await owner.post('/api/suppliers', { name: 'karnataka pipes' })).status).toBe(409);
+  });
+
+  it('a supplier bill can create new products, and its wording is remembered', async () => {
+    const t = (await owner.get('/api/bootstrap')).body.today;
+    const sup = (await owner.get('/api/suppliers')).body.find((s: any) => s.name === 'Karnataka Pipes');
+    const r = await owner.post('/api/stock-in', { supplierId: sup.id, date: t, src: 'invoice', lines: [
+      { create: { name: 'Gate Valve Brass 1 inch', cat: 'Plumbing', unit: 'pcs', gst: 18, price: 52000 }, q: 12, cost: 36000, text: 'GATE VALVE BR 1"' },
+      { pid: P.cement, q: 5, cost: 33000, text: 'ULTRATECH OPC53 50KG' },
+    ] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.created).toBe(1);
+    const gv = (await owner.get('/api/products')).body.find((p: any) => p.name === 'Gate Valve Brass 1 inch');
+    expect(gv).toMatchObject({ stock: 12, cost: 36000, price: 52000 });
+    expect(gv.sku).toMatch(/^GAT-VAL/);
+    expect(gv.suppliers[0].name).toBe('Karnataka Pipes');
+    // next bill from the same supplier: the odd wording matches by itself
+    const read = await owner.post('/api/invoice/read', { supplierId: sup.id, text: 'ULTRATECH OPC53 50KG, 10, 330\nGATE VALVE BR 1", 4, 360' });
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    expect(read.body.lines.map((l: any) => l.pid)).toEqual([P.cement, gv.id]);
+    expect(read.body.supplierId).toBe(sup.id);
+  });
+
+  it('bulk price changes are saved with history and reach billing', async () => {
+    const r = await owner.post('/api/prices', { reason: 'Diwali revision', changes: [{ id: P.switch, price: 4800 }, { id: P.cement, price: 41000 }] });
+    expect(r.body.changed).toBe(1);   // cement price unchanged
+    const p = (await owner.get('/api/products')).body.find((x: any) => x.id === P.switch);
+    expect(p.price).toBe(4800);
+    expect((await owner.get(`/api/products/${P.switch}/prices`)).body[0]).toMatchObject({ oldPrice: 4500, newPrice: 4800, reason: 'Diwali revision' });
+    expect((await owner.post('/api/prices', { changes: [{ id: P.switch, price: 0 }] })).status).toBe(400);
+  });
+
+  it('analytics and stock alerts for the owner', async () => {
+    const a = await owner.get('/api/analytics');
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    expect(a.body.months.length).toBe(12);
+    expect(a.body.stock.items).toBeGreaterThan(0);
+    const sw = a.body.products.find((p: any) => p.id === P.switch);
+    expect(sw.perDay).toBeGreaterThan(0);
+    expect(sw.daysLeft).not.toBeNull();
+    expect(Array.isArray(a.body.insights)).toBe(true);
+    // wire was sold out and restocked to 5 against a minimum of 2: alerts list only what needs action
+    const al = (await owner.get('/api/alerts')).body;
+    expect(al.every((x: any) => ['out', 'low', 'soon'].includes(x.kind))).toBe(true);
+  });
+
   it('blocking a cashier ends their session', async () => {
     const c = browser(app);
     await c.post('/api/counter/connect', { password: 'owner-pass-1' });

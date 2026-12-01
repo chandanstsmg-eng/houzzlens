@@ -1,6 +1,6 @@
 import { QueryClient, useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { Bootstrap, Product, Shop, Sale, SaleSummary, ReturnRec, StockIn, Move, Expense, Stats, StaffRow, Device } from '../../shared/types.ts';
+import type { Bootstrap, Product, Shop, Sale, SaleSummary, ReturnRec, StockIn, Move, Expense, Stats, StaffRow, Device, Supplier, SupplierDetail, Analytics, Alert, PriceChange } from '../../shared/types.ts';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -43,12 +43,16 @@ export const qs = (o: Record<string, unknown>) => {
 export const useBoot = () => useQuery({ queryKey: ['boot'], queryFn: () => get<Bootstrap>('/api/bootstrap'), staleTime: 60_000, retry: 3 });
 export const useShop = () => useQuery({ queryKey: ['settings'], queryFn: () => get<Shop>('/api/settings'), staleTime: 300_000 });
 export const useProducts = () => useQuery({ queryKey: ['products'], queryFn: () => get<Product[]>('/api/products') });
-export const useQuick = () => useQuery({ queryKey: ['quick'], queryFn: () => get<Product[]>('/api/products/quick') });
 export const useSale = (id: string | null) => useQuery({ queryKey: ['sale', id], queryFn: () => get<Sale>(`/api/sales/${id}`), enabled: !!id });
 export const useSales = (f: Record<string, unknown>) => useQuery({ queryKey: ['sales', f], queryFn: () => get<{ rows: SaleSummary[]; count: number; total: number }>('/api/sales' + qs(f)), placeholderData: keepPreviousData });
 export const useReturns = (f: Record<string, unknown>) => useQuery({ queryKey: ['returns', f], queryFn: () => get<{ rows: ReturnRec[]; count: number; total: number }>('/api/returns' + qs(f)), placeholderData: keepPreviousData });
 export const useStockIn = (f: Record<string, unknown>) => useQuery({ queryKey: ['stockin', f], queryFn: () => get<StockIn[]>('/api/stock-in' + qs(f)), placeholderData: keepPreviousData });
-export const useSuppliers = () => useQuery({ queryKey: ['suppliers'], queryFn: () => get<string[]>('/api/suppliers') });
+export const useSuppliers = () => useQuery({ queryKey: ['suppliers'], queryFn: () => get<Supplier[]>('/api/suppliers') });
+export const useSupplier = (id: string | null) => useQuery({ queryKey: ['supplier', id], queryFn: () => get<SupplierDetail>(`/api/suppliers/${id}`), enabled: !!id });
+export const useAnalytics = () => useQuery({ queryKey: ['analytics'], queryFn: () => get<Analytics>('/api/analytics'), staleTime: 60_000 });
+export const useAlerts = (enabled: boolean) => useQuery({ queryKey: ['alerts'], queryFn: () => get<Alert[]>('/api/alerts'), enabled, staleTime: 60_000, refetchInterval: 5 * 60_000 });
+export const usePriceHistory = (id: string | null) => useQuery({ queryKey: ['prices', id], queryFn: () => get<PriceChange[]>(`/api/products/${id}/prices`), enabled: !!id });
+export const useQuickIds = () => useQuery({ queryKey: ['quick'], queryFn: () => get<string[]>('/api/products/quick'), staleTime: 300_000 });
 export const useLastReceived = () => useQuery({ queryKey: ['lastrecv'], queryFn: () => get<Record<string, { d: string; supplier: string }>>('/api/stock/last-received') });
 export const useMoves = (f: Record<string, unknown>, enabled = true) => useQuery({ queryKey: ['moves', f], queryFn: () => get<{ rows: Move[]; count: number; unitsIn: number; unitsOut: number }>('/api/moves' + qs(f)), placeholderData: keepPreviousData, enabled });
 export const useStats = (from: string, to: string, enabled = true) => useQuery({ queryKey: ['stats', from, to], queryFn: () => get<Stats>('/api/stats' + qs({ from, to })), placeholderData: keepPreviousData, enabled });
@@ -58,11 +62,12 @@ export const useDevices = () => useQuery({ queryKey: ['devices'], queryFn: () =>
 
 /* ----- live updates from other counters ----- */
 const TOPIC_KEYS: Record<string, string[]> = {
-  products: ['products', 'quick', 'lastrecv'],
-  sales: ['sales', 'sale', 'stats', 'staff', 'quick'],
-  returns: ['returns', 'sale', 'sales', 'stats'],
-  stock: ['stockin', 'moves', 'suppliers', 'lastrecv', 'stats'],
-  expenses: ['expenses', 'stats'],
+  products: ['products', 'lastrecv', 'analytics', 'alerts', 'supplier', 'prices'],
+  sales: ['sales', 'sale', 'stats', 'staff', 'analytics', 'alerts'],
+  returns: ['returns', 'sale', 'sales', 'stats', 'analytics'],
+  stock: ['stockin', 'moves', 'suppliers', 'supplier', 'lastrecv', 'stats', 'analytics', 'alerts'],
+  suppliers: ['suppliers', 'supplier'],
+  expenses: ['expenses', 'stats', 'analytics'],
   staff: ['staff', 'boot'],
   settings: ['settings', 'boot'],
   devices: ['devices'],
@@ -73,7 +78,7 @@ export function invalidate(topics: string[]) {
 }
 
 /** Listens for changes made on other counters. Returns whether the live link is up. */
-export function useLive(enabled: boolean) {
+export function useLive(enabled: boolean, onAlert?: (a: { title: string; body: string }) => void) {
   const [up, setUp] = useState(true);
   useEffect(() => {
     if (!enabled) return;
@@ -86,6 +91,7 @@ export function useLive(enabled: boolean) {
       });
       es.addEventListener('changed', (e) => { try { invalidate(JSON.parse((e as MessageEvent).data).topics); } catch { /* ignore */ } });
       es.addEventListener('signout', () => queryClient.invalidateQueries({ queryKey: ['boot'] }));
+      es.addEventListener('alert', (e) => { try { onAlert?.(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
       es.addEventListener('error', () => {
         if (!downSince) downSince = Date.now();
         setTimeout(() => { if (downSince && Date.now() - downSince > 4000) setUp(false); }, 4500);

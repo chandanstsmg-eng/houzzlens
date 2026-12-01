@@ -148,10 +148,20 @@ export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
         run(db, 'UPDATE products SET stock_m = stock_m - ?, updated_at = ? WHERE id = ?', q, ts, p.id);
         run(db, `INSERT INTO moves (ts, day, product_id, name, unit, type, q_m, ref, staff_name) VALUES (?, ?, ?, ?, ?, 'Sold', ?, ?, ?)`, ts, day, p.id, p.name, p.unit, -q, no, c.me.name);
       });
-      const low = all(db, `SELECT name, stock_m, min_m FROM products WHERE id IN (${prods.map(() => '?').join(',')}) AND stock_m <= min_m`, ...prods.map((p) => p.id));
-      return { id, low: low.map((p) => ({ name: p.name, out: p.stock_m <= 0 })) };
+      // only items this bill pushed under their minimum (or to zero) are reported
+      const before = new Map(prods.map((p) => [p.id, p.stock_m as number]));
+      const low = all(db, `SELECT id, name, stock_m, min_m FROM products WHERE id IN (${prods.map(() => '?').join(',')}) AND stock_m <= min_m`, ...prods.map((p) => p.id))
+        .filter((p) => before.get(p.id)! > p.min_m || (p.stock_m <= 0 && before.get(p.id)! > 0));
+      return { id, low: low.map((p) => ({ name: p.name as string, out: p.stock_m <= 0 })) };
     });
     bus.emit(b.exchange ? ['sales', 'returns', 'products', 'stock'] : ['sales', 'products', 'stock']);
+    if (result.low.length) {
+      const out = result.low.filter((p) => p.out);
+      bus.alertOwners({
+        title: out.length ? `${out[0].name}${out.length > 1 ? ` and ${out.length - 1} more` : ''} sold out` : `${result.low[0].name}${result.low.length > 1 ? ` and ${result.low.length - 1} more` : ''} running low`,
+        body: `After bill by ${c.me.name}. Open Inventory to reorder.`,
+      });
+    }
     return { sale: loadSale(db, result.id, c.me.role === 'owner'), low: result.low };
   });
 

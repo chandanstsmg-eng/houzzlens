@@ -87,9 +87,78 @@ export function inWords(paise: number) {
   return s + ' only';
 }
 
-/** Read "name, qty, rate" style lines from pasted text or a CSV when the AI reader is not available. */
+const UNIT_RE = /^(pcs?|nos?|no\.?|kgs?|mtrs?|m|ltrs?|l|box(es)?|bags?|rolls?|pkts?|sets?|pairs?|ft|units?|each|ea)\.?$/i;
+const SKIP_RE = /^(total|sub ?total|grand|cgst|sgst|igst|gst|round|freight|amount in|taxable|net amount|discount|bank|a\/c|ifsc|invoice|bill no|date|gstin|phone|mobile|thank|e\.? ?& ?o\.?e|declaration|terms|signature|for )/i;
+
+/** Pulls item lines out of messy invoice text (OCR, PDF, pasted): finds the description and the
+ *  quantity and rate among the numbers, preferring a pair whose product matches an amount on the line. */
+function parseLoose(rows: string[]) {
+  const out: { text: string; qty: number; rate: number | null }[] = [];
+  for (const raw of rows) {
+    const row = raw.replace(/[|]/g, ' ').replace(/₹|Rs\.?/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (row.length < 4 || SKIP_RE.test(row)) continue;
+    const toks = row.split(' ');
+    const isNum = (t: string) => /^[\d,]+(\.\d+)?$/.test(t);
+    // the description starts at the first word and runs up to the numbers block at the end of the line
+    const s = toks.findIndex((t) => /[a-z]{2,}/i.test(t) && !UNIT_RE.test(t));
+    if (s < 0) continue;
+    let e: number;
+    // an HSN code (4–8 digits followed by more numbers) marks the end of the description
+    const h = toks.findIndex((t, i) => i > s && /^\d{4,8}$/.test(t) && toks.slice(i + 1).filter(isNum).length >= 2);
+    if (h > s) e = h - 1;
+    else {
+      // otherwise walk back from the end over numbers, units and percentages: at most qty, rate and amount
+      e = toks.length - 1; let n = 0;
+      while (e > s && (isNum(toks[e]) || UNIT_RE.test(toks[e]) || /%$/.test(toks[e]))) { if (isNum(toks[e]) && ++n > 3) break; e--; }
+    }
+    let name = toks.slice(s, e + 1).join(' ');
+    const after = toks.slice(h > s ? h + 1 : e + 1);
+    const nums: number[] = [], unitAfter: boolean[] = [];
+    after.forEach((t, i) => {
+      if (/%$/.test(t)) return;
+      const n = parseNum(t);
+      if (isNum(t) && n > 0) { nums.push(n); unitAfter.push(UNIT_RE.test(after[i + 1] || '')); }
+    });
+    if (!nums.length) {
+      // "Teflon Tape 50" — the quantity may be the last token of the run
+      const m = /^(.*\D)\s(\d+(\.\d+)?)$/.exec(name);
+      if (!m) continue;
+      name = m[1]; nums.push(Number(m[2])); unitAfter.push(false);
+    }
+    let qty = 0, rate: number | null = null;
+    // bills print quantity before rate; the pair whose product equals a later amount is the one
+    found: for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) {
+      for (let k = j + 1; k < nums.length; k++) {
+        const want = nums[i] * nums[j];
+        if (want > 0 && Math.abs(want - nums[k]) <= Math.max(1, nums[k] * 0.01)) {
+          qty = nums[i]; rate = nums[j];
+          // "Rate Qty Amount" layouts: the unit word sits after the quantity
+          if (unitAfter[j] && !unitAfter[i]) { qty = nums[j]; rate = nums[i]; }
+          break found;
+        }
+      }
+    }
+    if (!qty) {
+      const ui = unitAfter.indexOf(true);
+      qty = ui >= 0 ? nums[ui] : nums[0];
+      const rest = nums.filter((_, i) => i !== (ui >= 0 ? ui : 0));
+      rate = rest.length ? rest[0] : null;
+    }
+    name = name.replace(/^\d+[.)]?\s+/, '').trim();
+    if (name.length >= 3 && qty > 0 && qty < 1e6) out.push({ text: name, qty, rate });
+  }
+  return out;
+}
+
+/** Read item lines from pasted text, a CSV/Excel sheet, a PDF's text or OCR output. */
 export function parseInvoiceText(text: string) {
-  const rows = String(text).split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
+  const all = String(text).split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
+  const tabular = all.filter((r) => r.includes('\t') || (r.match(/,/g) || []).length >= 1).length >= all.length * 0.6;
+  const strict = tabular ? parseStrict(all) : [];
+  return strict.length ? strict : parseLoose(all);
+}
+
+function parseStrict(rows: string[]) {
   if (!rows.length) return [] as { text: string; qty: number; rate: number | null }[];
   const split = (r: string) => (r.includes('\t') ? r.split('\t') : r.includes(',') ? r.split(',') : r.split(/\s{2,}|\s\|\s/));
   let qi = -1, ni = -1, ri = -1, start = 0;
@@ -123,22 +192,60 @@ export function parseInvoiceText(text: string) {
   return out;
 }
 
-/** Best catalogue match for an invoice line: exact code first, then shared words. */
-export function matchProduct(text: string, products: { id: string; sku: string; name: string }[]) {
-  const t = String(text).toLowerCase();
-  const words = new Set(t.split(/[^a-z0-9.]+/).filter((w) => w.length > 1));
-  let best: string | null = null, score = 0;
-  for (const p of products) {
-    if (p.sku && t.includes(p.sku.toLowerCase())) return p.id;
-    const pw = p.name.toLowerCase().split(/[^a-z0-9.]+/).filter((w) => w.length > 1);
-    if (!pw.length) continue;
-    const hit = pw.filter((w) => words.has(w)).length;
-    const sc = hit / Math.max(pw.length, words.size || 1);
-    if (sc > score) { score = sc; best = p.id; }
+/** Text reduced to comparable words: lower case, "6 A" -> "6a", "1.5sqmm" -> "1.5 sqmm". */
+export function normText(s: string) {
+  return String(s).toLowerCase()
+    .replace(/(\d)\s+(a|w|mm|m|kg|g|ltr|l|inch|in|ft|sq)\b/g, '$1$2')
+    .replace(/[^a-z0-9.]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+const words = (s: string) => normText(s).split(' ').filter((w) => w.length > 1 || /\d/.test(w));
+/** Edit distance ≤ 1 for longer words, to forgive OCR slips like "Finolcx" or "Swltch". */
+function near(a: string, b: string) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1 || /\d/.test(a + b)) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++d > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
   }
-  return score >= 0.6 ? best : null;
+  return d + (a.length - i) + (b.length - j) <= 1;
 }
 
-export const EXP_CATS = ['Rent', 'Salaries', 'Electricity', 'Transport', 'Loading & unloading', 'Tea & refreshments', 'Repairs', 'Packaging', 'Miscellaneous'];
+/** Best catalogue match for an invoice line: exact code first, then shared words (numbers must agree). */
+export function matchProduct(text: string, products: { id: string; sku: string; name: string }[]) {
+  const t = String(text).toLowerCase();
+  const tw = words(text);
+  let best: string | null = null, score = 0;
+  for (const p of products) {
+    if (p.sku && p.sku.length >= 3 && new RegExp(`(^|[^a-z0-9])${p.sku.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(t)) return p.id;
+    const pw = words(p.name);
+    if (!pw.length) continue;
+    const hit = pw.filter((w) => tw.some((x) => near(w, x))).length;
+    // sizes and ratings (6a, 16a, 1.5, 90m) must not contradict
+    const pn = pw.filter((w) => /\d/.test(w)), tn = tw.filter((w) => /\d/.test(w));
+    if (pn.length && tn.length && !pn.some((w) => tn.includes(w))) continue;
+    const sc = hit / Math.max(pw.length, Math.min(tw.length, pw.length + 3));
+    if (sc > score) { score = sc; best = p.id; }
+  }
+  return score >= 0.55 ? best : null;
+}
+
+/** Rounds a price (paise) up to a tidy shelf price: ₹1 steps under ₹100, ₹5 under ₹1,000, then ₹10. */
+export function tidyPrice(p: number) {
+  const step = p < 10000 ? 100 : p < 100000 ? 500 : 1000;
+  return Math.max(step, Math.ceil(p / step) * step);
+}
+/** Selling price (GST included) for a purchase cost (before GST) and a margin on cost. */
+export function priceFor(cost: number, gst: number, markupPct: number) {
+  return tidyPrice(Math.round(cost * (1 + markupPct / 100) * (1 + gst / 100)));
+}
+/** Margin on the selling price before GST, in %. */
+export function marginOf(price: number, cost: number, gst: number) {
+  const ex = (price * 100) / (100 + gst);
+  return ex > 0 ? ((ex - cost) / ex) * 100 : 0;
+}
+
+export const EXP_CATS =['Rent', 'Salaries', 'Electricity', 'Transport', 'Loading & unloading', 'Tea & refreshments', 'Repairs', 'Packaging', 'Miscellaneous'];
 export const UNITS = ['pcs', 'kg', 'm', 'ft', 'ltr', 'box', 'bag', 'roll', 'pkt', 'set'];
 export const GST_RATES = [0, 5, 12, 18, 28];

@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { useBoot, useProducts, useMoves, api, invalidate } from '../api.ts';
+import { useBoot, useProducts, useMoves, useShop, useSuppliers, usePriceHistory, api, invalidate } from '../api.ts';
 import { PageHead, Modal, DlgHead, DateIn, StockPill, stockState, toast, download, Empty, Loading } from '../ui.tsx';
 import { fmt, fmt0, fmtDY, fmtDT, qf, rs, today } from '../format.ts';
-import { UNITS, GST_RATES, parseNum, toP, sum } from '../../../shared/calc.ts';
+import { UNITS, GST_RATES, parseNum, toP, sum, priceFor } from '../../../shared/calc.ts';
 import type { Product } from '../../../shared/types.ts';
 
 export function Products() {
@@ -43,7 +43,7 @@ export function Products() {
             const ex = p.price * 100 / (100 + p.gst);
             return (
               <tr key={p.id} className={own ? 'click' : undefined} tabIndex={own ? 0 : undefined} onClick={own ? () => setEdit(p) : undefined} onKeyDown={own ? (e) => { if (e.key === 'Enter') setEdit(p); } : undefined}>
-                <td className="num">{p.sku}</td><td><b style={{ fontWeight: 500 }}>{p.name}</b><span className="sub">{p.cat}</span></td><td>{p.rack}</td>
+                <td className="num">{p.sku}</td><td><b style={{ fontWeight: 500 }}>{p.name}</b><span className="sub">{p.cat}{own && p.suppliers?.length ? ' · ' + p.suppliers.map((s) => s.name).join(', ') : ''}</span></td><td>{p.rack}</td>
                 {own && <td className="r">{fmt(p.cost || 0)}</td>}<td className="r"><b>{fmt(p.price)}</b></td>
                 {own && <><td className="r" style={{ color: ex < (p.cost || 0) ? 'var(--bad)' : undefined }}>{p.price ? (((ex - (p.cost || 0)) / ex) * 100).toFixed(0) : 0}%</td><td className="r">{p.gst}%</td></>}
                 <td className="r"><b>{qf(p.stock)}</b> {p.unit}</td>{own && <td className="r">{qf(p.min)}</td>}
@@ -59,10 +59,15 @@ export function Products() {
 }
 
 function ProductForm({ p, cats, onClose }: { p: Product | null; cats: string[]; onClose: () => void }) {
+  const shop = useShop();
+  const sups = useSuppliers();
+  const hist = usePriceHistory(p?.id ?? null);
+  const [supIds, setSupIds] = useState<string[]>((p?.suppliers || []).map((s) => s.id));
   const [f, setF] = useState({
     name: p?.name ?? '', sku: p?.sku ?? '', cat: p?.cat ?? '', unit: p?.unit ?? 'pcs', rack: p?.rack ?? '', hsn: p?.hsn ?? '',
-    cost: p?.cost ? rs(p.cost) : '', price: p?.price ? rs(p.price) : '', gst: String(p?.gst ?? 18), stock: p ? qf(p.stock) : '', min: p ? qf(p.min) : '5', active: p?.active ?? true,
+    cost: p?.cost ? rs(p.cost) : '', price: p?.price ? rs(p.price) : '', gst: String(p?.gst ?? shop.data?.default_gst ?? 18), stock: p ? qf(p.stock) : '', min: p ? qf(p.min) : '5', active: p?.active ?? true,
   });
+  const suggested = toP(f.cost) > 0 ? priceFor(toP(f.cost), Number(f.gst), shop.data?.markup ?? 25) : 0;
   const set = (k: keyof typeof f) => (v: string | boolean) => setF({ ...f, [k]: v });
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [adjust, setAdjust] = useState(false);
@@ -75,7 +80,7 @@ function ProductForm({ p, cats, onClose }: { p: Product | null; cats: string[]; 
     if (f.cost.trim() === '' || cost < 0) return setErr('Enter the purchase cost in rupees.');
     setBusy(true);
     try {
-      const body = { name: f.name, sku: f.sku, cat: f.cat, unit: f.unit, rack: f.rack, hsn: f.hsn, cost, price, gst: Number(f.gst), min: Math.max(0, parseNum(f.min)), active: f.active };
+      const body = { name: f.name, sku: f.sku, cat: f.cat, unit: f.unit, rack: f.rack, hsn: f.hsn, cost, price, gst: Number(f.gst), min: Math.max(0, parseNum(f.min)), active: f.active, supplierIds: supIds };
       if (p) await api('PATCH', `/api/products/${p.id}`, body);
       else await api('POST', '/api/products', { ...body, stock: Math.max(0, parseNum(f.stock)) });
       invalidate(['products', 'stock']);
@@ -105,8 +110,16 @@ function ProductForm({ p, cats, onClose }: { p: Product | null; cats: string[]; 
             <label className="fld"><span>Selling price (₹, GST included)</span><input className="inp r" value={f.price} onChange={(e) => set('price')(e.target.value)} required inputMode="decimal" /></label>
             <label className="fld"><span>GST rate</span><select className="inp" value={f.gst} onChange={(e) => set('gst')(e.target.value)}>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
           </div>
-          {price > 0 && f.cost !== '' && <div className="note" style={{ marginTop: -4, color: ex < cost ? 'var(--bad)' : undefined }}>
-            Price before GST {fmt(Math.round(ex))}. {ex < cost ? 'This price is below the purchase cost.' : `Margin ${(((ex - cost) / ex) * 100).toFixed(1)}%, ${fmt(Math.round(ex - cost))} per ${f.unit}.`}</div>}
+          {(price > 0 && f.cost !== '' || suggested > 0) && <div className="note" style={{ marginTop: -4, color: price > 0 && ex < cost ? 'var(--bad)' : undefined }}>
+            {price > 0 && f.cost !== '' && <>Price before GST {fmt(Math.round(ex))}. {ex < cost ? 'This price is below the purchase cost. ' : `Margin ${(((ex - cost) / ex) * 100).toFixed(1)}%, ${fmt(Math.round(ex - cost))} per ${f.unit}. `}</>}
+            {suggested > 0 && suggested !== price && <>Suggested price {fmt(suggested)} <button type="button" className="linkbtn" onClick={() => set('price')(rs(suggested))}>Use it</button></>}</div>}
+          <div className="fld"><span>Supplied by</span>
+            <div className="chips" style={{ flexWrap: 'wrap' }}>
+              {(sups.data || []).filter((s) => s.active || supIds.includes(s.id)).map((s) => (
+                <button key={s.id} type="button" aria-pressed={supIds.includes(s.id)} onClick={() => setSupIds(supIds.includes(s.id) ? supIds.filter((x) => x !== s.id) : [...supIds, s.id])}>{s.name}</button>
+              ))}
+              {sups.data && !sups.data.length && <span className="small muted">No suppliers yet. Add them under Suppliers.</span>}
+            </div></div>
           <div className="row">
             <label className="fld"><span>{p ? 'In stock now' : 'Opening stock'}</span><input className="inp r" value={f.stock} onChange={(e) => set('stock')(e.target.value)} inputMode="decimal" disabled={!!p} placeholder="0" /></label>
             <label className="fld"><span>Minimum quantity (low-stock alert)</span><input className="inp r" value={f.min} onChange={(e) => set('min')(e.target.value)} required inputMode="decimal" /></label>
@@ -119,6 +132,12 @@ function ProductForm({ p, cats, onClose }: { p: Product | null; cats: string[]; 
                 <tr key={i}><td>{fmtDT(m.ts)}</td><td>{m.type}</td><td className="muted">{m.ref}</td><td className="r" style={{ color: m.q < 0 ? 'var(--bad)' : 'var(--ok)', fontWeight: 600 }}>{m.q > 0 ? '+' : '−'}{qf(Math.abs(m.q))}</td></tr>
               ))}</tbody></table> : <div className="muted small">{moves.isPending ? 'Loading…' : 'No movements yet.'}</div>}
             </div>
+            {hist.data && hist.data.length > 0 && <div><h3>Price history</h3>
+              <table className="t" style={{ marginTop: 6 }}><tbody>{hist.data.slice(0, 8).map((h, i) => (
+                <tr key={i}><td>{fmtDT(h.ts)}</td>
+                  <td>{h.oldPrice !== h.newPrice ? <>Price {fmt(h.oldPrice)} → <b>{fmt(h.newPrice)}</b></> : null}{h.oldPrice !== h.newPrice && h.oldCost !== h.newCost ? ', ' : ''}{h.oldCost !== h.newCost ? <>cost {fmt(h.oldCost)} → {fmt(h.newCost)}</> : null}</td>
+                  <td className="muted">{h.reason}</td><td>{h.by}</td></tr>
+              ))}</tbody></table></div>}
           </>}
           {err && <div className="form-err" role="alert">{err}</div>}
         </div>

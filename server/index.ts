@@ -34,7 +34,7 @@ const backupTimer = setInterval(backupNow, 3600e3);
 setTimeout(backupNow, 30e3);
 
 await app.listen({ port: PORT, host: HOST });
-app.log.info(`Galla is running on http://localhost:${PORT}  (data in ${DATA_DIR})`);
+app.log.info(`Rivetra is running on http://localhost:${PORT}  (data in ${DATA_DIR})`);
 
 let closing = false;
 async function shutdown(sig: string) {

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, queryClient } from '../api.ts';
 import { navigate } from '../ui.tsx';
+import { BRAND, TAGLINE, Logo } from '../brand.tsx';
 import type { Bootstrap } from '../../../shared/types.ts';
 
 const refreshBoot = () => queryClient.invalidateQueries({ queryKey: ['boot'] });
@@ -8,7 +9,7 @@ const refreshBoot = () => queryClient.invalidateQueries({ queryKey: ['boot'] });
 function Brand({ msg, shop }: { msg: string; shop?: { name: string; addr: string } | null }) {
   return (
     <div className="login-l">
-      <div className="in"><h1>Galla</h1><p>{msg}</p></div>
+      <div className="in"><div className="brand-big"><Logo size={52} /><h1>{BRAND}</h1></div><p>{msg}</p></div>
       <div>{shop && <div className="shop"><b>{shop.name}</b>{shop.addr}</div>}<div className="tape" /></div>
     </div>
   );
@@ -47,7 +48,7 @@ export function SetupScreen() {
   });
   return (
     <div className="login">
-      <Brand msg="Billing, stock and accounts for the hardware counter." />
+      <Brand msg={TAGLINE} />
       <div className="login-r">
         <form className="login-box" onSubmit={s.submit}>
           <h2>Set up your shop</h2>
@@ -75,7 +76,7 @@ export function ConnectScreen({ shop }: { shop: { name: string; addr: string } }
   });
   return (
     <div className="login">
-      <Brand msg="Billing, stock and accounts for the hardware counter." shop={shop} />
+      <Brand msg={TAGLINE} shop={shop} />
       <div className="login-r">
         <form className="login-box" onSubmit={s.submit}>
           <h2>Connect this counter</h2>
@@ -149,7 +150,7 @@ export function PinScreen({ boot }: { boot: Bootstrap }) {
   }
   return (
     <div className="login">
-      <Brand msg="Billing, stock and accounts for the hardware counter." shop={boot.shop} />
+      <Brand msg={TAGLINE} shop={boot.shop} />
       <div className="login-r"><div className="login-box">{right}</div></div>
     </div>
   );

@@ -1,9 +1,9 @@
 :root{
-  /* layout: steel side rail + pale work surface; tape-yellow is the one loud colour, kept for the action that takes money */
-  --bg:#ECEEEA; --surface:#FFFFFF; --sunk:#F5F6F3; --ink:#18222C; --muted:#5C6872; --line:#D6DAD4; --line2:#E6E9E4;
-  --steel:#1B2530; --steel2:#27333F; --steel-ink:#C9D2DA;
-  --tape:#F6C50E; --tape-d:#DDAE00; --tape-ink:#1C1A08;
-  --blue:#1B5EA6; --blue-bg:#E7EFF8;
+  /* layout: navy side rail + cool pale work surface; teal is kept for the action that takes money, indigo for selection */
+  --bg:#EEF1F5; --surface:#FFFFFF; --sunk:#F6F8FB; --ink:#132033; --muted:#5A6779; --line:#D8DEE7; --line2:#E7EBF1;
+  --steel:#0F1C2E; --steel2:#1C2C44; --steel-ink:#BAC6D6;
+  --tape:#0E8C6B; --tape-d:#0B7559; --tape-ink:#FFFFFF; --grad:linear-gradient(90deg,#14B88E,#2D5BD3);
+  --blue:#2D5BD3; --blue-bg:#E8EEFC;
   --ok:#1D7A4C; --ok-bg:#E3F2E9; --warn:#B4570A; --warn-bg:#FBEBD9; --bad:#B3261E; --bad-bg:#FBE4E1;
   --body:'Barlow',system-ui,'Segoe UI',Arial,sans-serif; --disp:'Barlow Condensed','Arial Narrow',Arial,sans-serif;
   color-scheme:light;
@@ -19,19 +19,15 @@ h1{font-size:28px;line-height:1.1} h2{font-size:20px;line-height:1.2} h3{font-si
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-/* tape strip: the brand mark */
-.tape{height:26px;background:
-  repeating-linear-gradient(90deg,var(--tape-ink) 0 1.5px,transparent 1.5px 50px) 0 0/100% 62% no-repeat,
-  repeating-linear-gradient(90deg,var(--tape-ink) 0 1px,transparent 1px 10px) 0 0/100% 34% no-repeat,
-  var(--tape)}
-.tape.thin{height:7px;background:
-  repeating-linear-gradient(90deg,var(--tape-ink) 0 1px,transparent 1px 10px) 0 0/100% 100% no-repeat,var(--tape)}
+/* brand line: teal to indigo */
+.tape{height:8px;background:var(--grad)}
+.tape.thin{height:3px;background:var(--grad)}
 
 /* controls */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-weight:500;cursor:pointer;white-space:nowrap}
-.btn:hover{border-color:#B9C0B9;background:var(--sunk)}
+.btn:hover{border-color:#B6C0CE;background:var(--sunk)}
 .btn.pri{background:var(--tape);border-color:var(--tape-d);color:var(--tape-ink);font-weight:600}
-.btn.pri:hover{background:#FFD21F}
+.btn.pri:hover{background:#10A07B;border-color:#0E8C6B}
 .btn.dark{background:var(--steel);border-color:var(--steel);color:#fff}
 .btn.dark:hover{background:var(--steel2)}
 .btn.ghost{border-color:transparent;background:transparent;color:var(--blue)}
@@ -65,7 +61,7 @@ textarea.inp{height:auto;padding:8px 10px;resize:vertical}
 .nav{flex:1;overflow:auto;padding:10px 8px;display:flex;flex-direction:column;gap:2px}
 .nav button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;background:transparent;color:inherit;padding:9px 10px;border-radius:6px;cursor:pointer;font-weight:500;border-left:3px solid transparent}
 .nav button:hover{background:var(--steel2);color:#fff}
-.nav button[aria-current="page"]{background:var(--steel2);color:#fff;border-left-color:var(--tape)}
+.nav button[aria-current="page"]{background:var(--steel2);color:#fff;border-left-color:#14B88E}
 .nav .cnt{background:var(--bad);color:#fff;border-radius:99px;font-size:12px;padding:0 7px;font-weight:600}
 .nav .grp{font-size:12px;color:#7F8C98;padding:12px 10px 4px}
 .who{padding:12px 14px;border-top:1px solid #33404D;display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -86,7 +82,7 @@ textarea.inp{height:auto;padding:8px 10px;resize:vertical}
 .bar .fld{flex:0 1 150px}.bar .fld.grow{flex:1 1 220px}
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
 .tabs button{border:0;background:transparent;padding:9px 14px;cursor:pointer;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap}
-.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--tape-d)}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--tape)}
 
 /* tables */
 .tw{overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
@@ -112,7 +108,7 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}
 .dgrid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .chart svg{display:block;width:100%;height:auto}
 .chart .bar-g{cursor:pointer}
-.chart .bar-g:hover .b1{fill:#2F6FB5}
+.chart .bar-g:hover .b1{fill:#4673E0}
 .hb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line2);font-size:14px}
 .hb:last-child{border-bottom:0}
 .hb .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -177,7 +173,7 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}
 .dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink)}.dots i.on{background:var(--ink)}
 .pad3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .pad3 button{height:58px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font:600 24px var(--disp);cursor:pointer}
-.pad3 button:hover{background:var(--sunk);border-color:#B9C0B9}
+.pad3 button:hover{background:var(--sunk);border-color:#B6C0CE}
 .shake{animation:shake .3s}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 
@@ -211,7 +207,7 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}
   .rail{flex-direction:row;align-items:center;overflow:hidden}
   .brand{padding:8px 12px}.brand span,.rail .tape,.sync,.nav .grp,.who div{display:none}
   .nav{flex-direction:row;padding:6px;overflow-x:auto}.nav button{width:auto;white-space:nowrap;border-left:0;border-bottom:3px solid transparent}
-  .nav button[aria-current="page"]{border-bottom-color:var(--tape)}
+  .nav button[aria-current="page"]{border-bottom-color:#14B88E}
   .who{border:0;padding:6px 10px}
   .bill{grid-template-columns:minmax(0,1fr);overflow:auto;display:block}
   .bill-l{padding:12px 16px}.cart{min-height:260px;max-height:50vh}.bill-r{border-left:0;border-top:1px solid var(--line)}

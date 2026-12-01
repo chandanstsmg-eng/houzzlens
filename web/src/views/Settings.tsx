@@ -24,7 +24,7 @@ function ShopForm({ s }: { s: Shop }) {
   const [f, setF] = useState(s);
   useEffect(() => setF(s), [s]);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
-  const set = (k: keyof Shop) => (v: string) => setF({ ...f, [k]: v });
+  const set = (k: 'name' | 'addr' | 'phone' | 'gstin' | 'prefix' | 'footer' | 'tz' | 'paper') => (v: string) => setF({ ...f, [k]: v });
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
     try { await api('PUT', '/api/settings', f); invalidate(['settings']); toast('Shop details saved'); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
@@ -44,7 +44,14 @@ function ShopForm({ s }: { s: Shop }) {
         <label className="fld"><span>Time zone</span><select className="inp" value={f.tz} onChange={(e) => set('tz')(e.target.value)}>
           {['Asia/Kolkata', 'Asia/Dubai', 'Asia/Kathmandu', 'Asia/Dhaka', 'Asia/Colombo', 'Asia/Singapore', 'UTC'].map((z) => <option key={z}>{z}</option>)}</select></label>
       </div>
-      <div className="note">Changing the prefix affects new bills only. Bill numbers keep counting up.</div>
+      <div className="note">Changing the prefix affects new bills only. Bill numbers keep counting up. Without a GSTIN, bills print as a plain “Bill” with no GST breakdown.</div>
+      <h3 style={{ marginTop: 6 }}>Pricing and stock</h3>
+      <div className="row">
+        <label className="fld"><span>GST rate for new products</span><select className="inp" value={f.default_gst} onChange={(e) => setF({ ...f, default_gst: Number(e.target.value) })}>{[0, 5, 12, 18, 28].map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
+        <label className="fld"><span>Target margin on cost (%)</span><input className="inp r" inputMode="numeric" value={f.markup} onChange={(e) => setF({ ...f, markup: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+        <label className="fld"><span>Keep stock for (days)</span><input className="inp r" inputMode="numeric" value={f.cover_days} onChange={(e) => setF({ ...f, cover_days: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+      </div>
+      <div className="note">The target margin is used for suggested prices. “Keep stock for” decides how much the reorder list suggests: enough for that many days of sales, plus the minimum.</div>
       {err && <div className="form-err" role="alert">{err}</div>}
       <div><button className="btn pri" type="submit" disabled={busy}>{busy ? <span className="spin sm" /> : 'Save shop details'}</button></div>
     </div></form>

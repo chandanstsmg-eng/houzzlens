@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calcBill, rateSplit, inWords, parseInvoiceText, matchProduct, refundFor } from '../shared/calc.ts';
+import { calcBill, rateSplit, inWords, parseInvoiceText, matchProduct, refundFor, priceFor, marginOf } from '../shared/calc.ts';
 
 describe('calcBill', () => {
   it('spreads a discount so line discounts add up exactly', () => {
@@ -40,6 +40,33 @@ describe('helpers', () => {
   it('reads invoice text with a header row', () => {
     const rows = parseInvoiceText('Item\tQty\tRate\nTeflon Tape 12 mm\t50\t8.5\nCGST\t9%\t');
     expect(rows).toEqual([{ text: 'Teflon Tape 12 mm', qty: 50, rate: 8.5 }]);
+  });
+  it('reads messy OCR lines: serial number, HSN and amount around the item', () => {
+    const rows = parseInvoiceText([
+      'SRI LAKSHMI ELECTRICALS  GSTIN 29AAPFS1234K1Z3',
+      'Sl Description HSN Qty Rate Amount',
+      '1 Anchor Roma Switch 6A 8536 100 Pcs 31.00 3100.00',
+      '2 Finolex FR Wire 1.5 sq mm 90 m 8544 6 Roll 1385.00 8310.00',
+      '3 Teflon Tape 12 mm 3919 50 8.00 400.00',
+      'CGST 9% 1062.90',
+      'Grand Total 13935.80',
+    ].join('\n'));
+    expect(rows).toEqual([
+      { text: 'Anchor Roma Switch 6A', qty: 100, rate: 31 },
+      { text: 'Finolex FR Wire 1.5 sq mm 90 m', qty: 6, rate: 1385 },
+      { text: 'Teflon Tape 12 mm', qty: 50, rate: 8 },
+    ]);
+  });
+  it('suggests tidy prices from cost, GST and margin', () => {
+    expect(priceFor(3100, 18, 30)).toBe(4800);        // ₹31 +30% +18% = ₹47.55 -> ₹48
+    expect(priceFor(138500, 18, 25)).toBe(205000);    // ₹2,042.88 -> next ₹10 step above ₹1,000
+    expect(Math.round(marginOf(11800, 8000, 18))).toBe(20);
+  });
+  it('forgives OCR slips but not a wrong size', () => {
+    const ps = [{ id: 'a', sku: 'X', name: 'Anchor Roma Switch 6A' }, { id: 'b', sku: 'Y', name: 'Anchor Roma Switch 16A' }];
+    expect(matchProduct('Anchor Roma Swltch 6 A', ps)).toBe('a');
+    expect(matchProduct('Anchor Roma Switch 16A', ps)).toBe('b');
+    expect(matchProduct('Anchor Roma Switch 25A', ps)).toBeNull();
   });
   it('matches by code first, then by words', () => {
     const ps = [{ id: 'a', sku: 'TT12', name: 'Teflon Tape 12 mm' }, { id: 'b', sku: 'X1', name: 'PVC Pipe 1 inch' }];
