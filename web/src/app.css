@@ -1,0 +1,37 @@
+/* Additions to the original design (design.css): states the prototype did not need. */
+#root{height:100%}
+.boot{display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);flex-direction:column;gap:12px}
+.spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--steel);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
+.spin.sm{width:14px;height:14px;border-width:2px;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.err-box{padding:14px 16px;border-radius:8px;background:var(--bad-bg);color:#7A1711}
+.form-err{color:var(--bad);font-weight:600;font-size:14px;min-height:20px}
+.linkbtn{border:0;background:none;color:var(--blue);cursor:pointer;padding:0;font-weight:500}
+.linkbtn:hover{text-decoration:underline}
+.offline{background:var(--warn-bg);color:#6E3505;font-size:13px;padding:6px 14px;text-align:center}
+.kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px;background:var(--surface)}
+.pw{position:relative}.pw .linkbtn{position:absolute;right:10px;top:9px;font-size:13px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.loadrow td{color:var(--muted);text-align:center;padding:22px}
+.sec-h{margin:22px 0 8px}
+.cust-more{font-size:13px}
+.fadein{animation:fadein .15s ease-out}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* printing: only the bill is printed, sized to the shop's paper */
+#print-root{display:none}
+@media print{
+  @page{margin:8mm}
+  body{background:#fff}
+  #root,#modal,#toast,#tip{display:none!important}
+  #print-root{display:block}
+  #print-root .inv{border:0;padding:0;font-size:12px}
+  #print-root .inv h3{font-size:18px}
+  #print-root.p80{width:72mm;font-size:11px}
+  #print-root.p80 .inv{font-size:11px}
+  #print-root.p80 .inv .top{flex-direction:column;gap:4px}
+  #print-root.p80 .inv .top>div:last-child{text-align:left!important}
+  #print-root.p80 .inv .hsn,#print-root.p80 .inv .gstc{display:none}
+  #print-root.p80 .inv .sumr{flex-direction:column}
+  #print-root.p80 .inv .tot{min-width:0}
+}

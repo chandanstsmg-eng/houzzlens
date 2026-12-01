@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest';
+import { calcBill, rateSplit, inWords, parseInvoiceText, matchProduct, refundFor } from '../shared/calc.ts';
+
+describe('calcBill', () => {
+  it('spreads a discount so line discounts add up exactly', () => {
+    const k = calcBill([{ q: 3, r: 333, g: 18 }, { q: 1, r: 1001, g: 5 }, { q: 7, r: 19, g: 0 }], 'amt', 3.33);
+    expect(k.lines.reduce((a, l) => a + l.disc, 0)).toBe(333);
+    expect(k.lines.reduce((a, l) => a + l.net, 0)).toBe(k.netSum);
+    expect(k.total).toBe(Math.round(k.netSum / 100) * 100);
+    expect(k.round).toBe(k.total - k.netSum);
+  });
+  it('percent discount is capped at 100 and never exceeds the bill', () => {
+    expect(calcBill([{ q: 1, r: 5000, g: 18 }], 'pct', 150).total).toBe(0);
+    expect(calcBill([{ q: 1, r: 5000, g: 18 }], 'amt', 999).disc).toBe(5000);
+  });
+  it('GST is taken out of the GST-inclusive price', () => {
+    const k = calcBill([{ q: 1, r: 11800, g: 18 }], 'amt', 0);
+    expect(k.taxable).toBe(10000);
+    expect(k.tax).toBe(1800);
+  });
+  it('exchange credit reduces what is payable', () => {
+    expect(calcBill([{ q: 1, r: 10000, g: 18 }], 'amt', 0, 4000).payable).toBe(6000);
+  });
+});
+
+describe('helpers', () => {
+  it('splits GST into CGST and SGST without losing a paisa', () => {
+    const [r] = rateSplit([{ g: 18, tx: 10000, net: 11801 }]);
+    expect(r.cgst + r.sgst).toBe(1801);
+  });
+  it('writes amounts in Indian words', () => {
+    expect(inWords(12345600)).toBe('Rupees One Lakh Twenty Three Thousand Four Hundred Fifty Six only');
+    expect(inWords(105)).toBe('Rupees One and Five Paise only');
+    expect(inWords(0)).toBe('Zero rupees');
+  });
+  it('the last part of a return refunds exactly the remainder', () => {
+    const a = refundFor(1000, 3, 0, 0, 1), b = refundFor(1000, 3, 1, a, 1), c = refundFor(1000, 3, 2, a + b, 1);
+    expect(a + b + c).toBe(1000);
+  });
+  it('reads invoice text with a header row', () => {
+    const rows = parseInvoiceText('Item\tQty\tRate\nTeflon Tape 12 mm\t50\t8.5\nCGST\t9%\t');
+    expect(rows).toEqual([{ text: 'Teflon Tape 12 mm', qty: 50, rate: 8.5 }]);
+  });
+  it('matches by code first, then by words', () => {
+    const ps = [{ id: 'a', sku: 'TT12', name: 'Teflon Tape 12 mm' }, { id: 'b', sku: 'X1', name: 'PVC Pipe 1 inch' }];
+    expect(matchProduct('tape TT12 roll', ps)).toBe('a');
+    expect(matchProduct('PVC pipe 1 inch', ps)).toBe('b');
+    expect(matchProduct('Something else', ps)).toBeNull();
+  });
+});

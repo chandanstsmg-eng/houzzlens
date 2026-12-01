@@ -1,0 +1,112 @@
+import { QueryClient, useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import type { Bootstrap, Product, Shop, Sale, SaleSummary, ReturnRec, StockIn, Move, Expense, Stats, StaffRow, Device } from '../../shared/types.ts';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 },
+  },
+});
+
+export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method, credentials: 'same-origin',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the shop server. Check the internet connection and try again.');
+  }
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json().catch(() => ({})) : null;
+  if (!res.ok) {
+    // session ended elsewhere (blocked, counter removed, expired): go back to the sign-in screen
+    if (res.status === 401 && !url.startsWith('/api/login') && !url.startsWith('/api/counter')) queryClient.invalidateQueries({ queryKey: ['boot'] });
+    throw new ApiError(res.status, (data && data.error) || 'Something went wrong. Try again.');
+  }
+  return data as T;
+}
+export const get = <T,>(url: string) => api<T>('GET', url);
+export const qs = (o: Record<string, unknown>) => {
+  const p = new URLSearchParams();
+  Object.entries(o).forEach(([k, v]) => { if (v !== '' && v != null) p.set(k, String(v)); });
+  const s = p.toString();
+  return s ? '?' + s : '';
+};
+
+/* ----- queries ----- */
+export const useBoot = () => useQuery({ queryKey: ['boot'], queryFn: () => get<Bootstrap>('/api/bootstrap'), staleTime: 60_000, retry: 3 });
+export const useShop = () => useQuery({ queryKey: ['settings'], queryFn: () => get<Shop>('/api/settings'), staleTime: 300_000 });
+export const useProducts = () => useQuery({ queryKey: ['products'], queryFn: () => get<Product[]>('/api/products') });
+export const useQuick = () => useQuery({ queryKey: ['quick'], queryFn: () => get<Product[]>('/api/products/quick') });
+export const useSale = (id: string | null) => useQuery({ queryKey: ['sale', id], queryFn: () => get<Sale>(`/api/sales/${id}`), enabled: !!id });
+export const useSales = (f: Record<string, unknown>) => useQuery({ queryKey: ['sales', f], queryFn: () => get<{ rows: SaleSummary[]; count: number; total: number }>('/api/sales' + qs(f)), placeholderData: keepPreviousData });
+export const useReturns = (f: Record<string, unknown>) => useQuery({ queryKey: ['returns', f], queryFn: () => get<{ rows: ReturnRec[]; count: number; total: number }>('/api/returns' + qs(f)), placeholderData: keepPreviousData });
+export const useStockIn = (f: Record<string, unknown>) => useQuery({ queryKey: ['stockin', f], queryFn: () => get<StockIn[]>('/api/stock-in' + qs(f)), placeholderData: keepPreviousData });
+export const useSuppliers = () => useQuery({ queryKey: ['suppliers'], queryFn: () => get<string[]>('/api/suppliers') });
+export const useLastReceived = () => useQuery({ queryKey: ['lastrecv'], queryFn: () => get<Record<string, { d: string; supplier: string }>>('/api/stock/last-received') });
+export const useMoves = (f: Record<string, unknown>, enabled = true) => useQuery({ queryKey: ['moves', f], queryFn: () => get<{ rows: Move[]; count: number; unitsIn: number; unitsOut: number }>('/api/moves' + qs(f)), placeholderData: keepPreviousData, enabled });
+export const useStats = (from: string, to: string, enabled = true) => useQuery({ queryKey: ['stats', from, to], queryFn: () => get<Stats>('/api/stats' + qs({ from, to })), placeholderData: keepPreviousData, enabled });
+export const useExpenses = (f: Record<string, unknown>) => useQuery({ queryKey: ['expenses', f], queryFn: () => get<Expense[]>('/api/expenses' + qs(f)), placeholderData: keepPreviousData });
+export const useStaff = () => useQuery({ queryKey: ['staff'], queryFn: () => get<StaffRow[]>('/api/staff') });
+export const useDevices = () => useQuery({ queryKey: ['devices'], queryFn: () => get<Device[]>('/api/devices') });
+
+/* ----- live updates from other counters ----- */
+const TOPIC_KEYS: Record<string, string[]> = {
+  products: ['products', 'quick', 'lastrecv'],
+  sales: ['sales', 'sale', 'stats', 'staff', 'quick'],
+  returns: ['returns', 'sale', 'sales', 'stats'],
+  stock: ['stockin', 'moves', 'suppliers', 'lastrecv', 'stats'],
+  expenses: ['expenses', 'stats'],
+  staff: ['staff', 'boot'],
+  settings: ['settings', 'boot'],
+  devices: ['devices'],
+};
+export function invalidate(topics: string[]) {
+  const keys = new Set(topics.flatMap((t) => TOPIC_KEYS[t] || [t]));
+  queryClient.invalidateQueries({ predicate: (q) => keys.has(String(q.queryKey[0])) });
+}
+
+/** Listens for changes made on other counters. Returns whether the live link is up. */
+export function useLive(enabled: boolean) {
+  const [up, setUp] = useState(true);
+  useEffect(() => {
+    if (!enabled) return;
+    let es: EventSource | null = null, retry: ReturnType<typeof setTimeout> | undefined, downSince = 0;
+    const open = () => {
+      es = new EventSource('/api/events');
+      es.addEventListener('open', () => {
+        if (downSince) invalidate(Object.keys(TOPIC_KEYS));   // catch up on anything missed while offline
+        downSince = 0; setUp(true);
+      });
+      es.addEventListener('changed', (e) => { try { invalidate(JSON.parse((e as MessageEvent).data).topics); } catch { /* ignore */ } });
+      es.addEventListener('signout', () => queryClient.invalidateQueries({ queryKey: ['boot'] }));
+      es.addEventListener('error', () => {
+        if (!downSince) downSince = Date.now();
+        setTimeout(() => { if (downSince && Date.now() - downSince > 4000) setUp(false); }, 4500);
+        if (es && es.readyState === EventSource.CLOSED) { retry = setTimeout(() => { queryClient.invalidateQueries({ queryKey: ['boot'] }); open(); }, 5000); }
+      });
+    };
+    open();
+    // release the connection the moment the page is left, so tabs never exhaust the browser's connection limit
+    const hide = () => es?.close();
+    const show = (e: PageTransitionEvent) => { if (e.persisted) open(); };
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', show);
+    return () => { es?.close(); clearTimeout(retry); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); };
+  }, [enabled]);
+  return up;
+}
+
+/** File -> base64 (without the data: prefix) for upload. */
+export const fileToB64 = (f: Blob) => new Promise<string>((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).split(',')[1] || '');
+  r.onerror = () => rej(new Error('read failed'));
+  r.readAsDataURL(f);
+});
