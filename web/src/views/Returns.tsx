@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useSales, useSale, api, invalidate } from '../api.ts';
-import { PageHead, Modal, DlgHead, navigate, toast, toastErr, Empty, useRoute } from '../ui.tsx';
+import { PageHead, Modal, DlgHead, navigate, toast, toastErr, Empty, useUrl, SearchBox } from '../ui.tsx';
 import { fmt, fmtDY, fmtT, qf } from '../format.ts';
 import { parseNum, r3, refundFor, sum } from '../../../shared/calc.ts';
 import { setWork, blankCart, getWork } from '../store.ts';
 import { SalesTable } from './Bills.tsx';
 import { payLabel } from './Invoice.tsx';
 import type { Sale } from '../../../shared/types.ts';
+import { useFeature } from '../plan.tsx';
 
 function calc(s: Sale, sel: Record<number, string>, dmg: Record<number, boolean>) {
   const lines = s.lines.flatMap((l) => {
@@ -18,7 +19,7 @@ function calc(s: Sale, sel: Record<number, string>, dmg: Record<number, boolean>
 }
 
 export function Returns() {
-  useRoute();
+  useUrl();
   const initial = new URLSearchParams(location.search).get('bill');
   const [saleId, setSaleId] = useState<string | null>(initial);
   const [q, setQ] = useState('');
@@ -32,9 +33,8 @@ function FindBill({ q, setQ, onPick }: { q: string; setQ: (v: string) => void; o
   return <>
     <PageHead title="Returns & exchange" sub="Find the customer’s bill first. Refunds are worked out from what was actually paid for each item." />
     <div className="pbody">
-      <div className="bar"><label className="fld grow" style={{ maxWidth: 420 }}><span>Bill number, customer or phone</span>
-        <input className="inp" style={{ height: 46, fontSize: 17 }} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type the number printed on the bill" autoComplete="off"
-          onKeyDown={(e) => { if (e.key === 'Enter' && list.data?.rows.length === 1) onPick(list.data.rows[0].id); }} /></label></div>
+      <div className="bar"><div style={{ flex: '1 1 auto', maxWidth: 520 }}><SearchBox big autoFocus value={q} onChange={setQ} label="Bill number, customer or phone" placeholder="Bill number, customer name or phone…"
+          onKeyDown={(e) => { if (e.key === 'Enter' && list.data?.rows.length === 1) onPick(list.data.rows[0].id); }} /></div></div>
       {list.data && !list.data.rows.length
         ? <div className="tw"><Empty>No bill matches that. Check the bill and type it again.</Empty></div>
         : <div className="tw"><SalesTable rows={list.data?.rows} onOpen={(s) => onPick(s.id)} /></div>}
@@ -46,7 +46,10 @@ function ReturnForm({ saleId, onBack }: { saleId: string; onBack: () => void }) 
   const sale = useSale(saleId);
   const [sel, setSel] = useState<Record<number, string>>({});
   const [dmg, setDmg] = useState<Record<number, boolean>>({});
-  const [reason, setReason] = useState(''), [mode, setMode] = useState<'cash' | 'upi'>('cash');
+  const [reason, setReason] = useState(''), [mode, setMode] = useState<'cash' | 'upi' | 'credit'>('cash');
+  const khata = useFeature('khata');
+  // a bill sold on credit is refunded by taking it off the customer's account
+  useEffect(() => { if (khata && sale.data?.pay.credit && sale.data.customer) setMode('credit'); }, [khata, sale.data?.id]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ no: string; total: number; mode: string; lines: { n: string; q: number; u: string; amt: number; restock: boolean }[] } | null>(null);
 
@@ -61,7 +64,7 @@ function ReturnForm({ saleId, onBack }: { saleId: string; onBack: () => void }) 
     setBusy(true);
     try {
       const r = await api<{ no: string; total: number; lines: any[] }>('POST', '/api/returns', { saleId, lines: payload(), reason: reason.trim(), mode });
-      invalidate(['returns', 'products', 'stock']);
+      invalidate(['returns', 'products', 'stock', ...(mode === 'credit' ? ['customers'] : [])]);
       setSel({}); setDmg({}); setReason('');
       setDone({ ...r, mode });
     } catch (e) { toastErr(e); } finally { setBusy(false); }
@@ -70,7 +73,8 @@ function ReturnForm({ saleId, onBack }: { saleId: string; onBack: () => void }) 
     const w = getWork();
     setWork(() => ({
       held: w.cart.lines.length ? [...w.held, { cart: w.cart, ts: Date.now() }] : w.held,
-      cart: { ...blankCart(), credit: { amt: k.total, saleId, saleNo: s.no, lines: payload(), reason: reason.trim() } },
+      // same customer as the original bill, so the cashier does not type it again
+      cart: { ...blankCart(), custName: s.cust.name || '', custPhone: s.cust.phone || '', custGstin: s.cust.gstin || '', credit: { amt: k.total, saleId, saleNo: s.no, lines: payload(), reason: reason.trim() } },
     }));
     if (w.cart.lines.length) toast('The open bill was held so the exchange can start.');
     navigate('/billing');
@@ -107,7 +111,7 @@ function ReturnForm({ saleId, onBack }: { saleId: string; onBack: () => void }) 
         <div className="panel" style={{ marginTop: 12 }}><div className="pad" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label className="fld" style={{ flex: '2 1 240px' }}><span>Reason</span><input className="inp" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={60} list="reasons" placeholder="Wrong size, damaged, not needed" />
             <datalist id="reasons"><option value="Wrong size" /><option value="Damaged or defective" /><option value="Not needed" /><option value="Wrong item given" /></datalist></label>
-          <label className="fld" style={{ flex: '0 1 150px' }}><span>Refund by</span><select className="inp" value={mode} onChange={(e) => setMode(e.target.value as 'cash' | 'upi')}><option value="cash">Cash</option><option value="upi">UPI</option></select></label>
+          <label className="fld" style={{ flex: '0 1 150px' }}><span>Refund by</span><select className="inp" value={mode} onChange={(e) => setMode(e.target.value as 'cash' | 'upi' | 'credit')}><option value="cash">Cash</option><option value="upi">UPI</option>{khata && !!s.pay.credit && s.customer && <option value="credit">Off {s.customer.name}’s account</option>}</select></label>
           <div className="fld" style={{ flex: '0 0 auto' }}><span>Refund amount</span><div className="num" style={{ font: '600 30px/38px var(--disp)' }}>{fmt(k.total)}</div></div>
           <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
             <button className="btn" type="button" disabled={!k.total} onClick={exchange}>Exchange for other items</button>
@@ -121,7 +125,7 @@ function ReturnForm({ saleId, onBack }: { saleId: string; onBack: () => void }) 
         <div className="dlg">
           <DlgHead title={`Return ${done.no} saved`} />
           <div className="body">
-            <div className="banner info"><span>Pay the customer <b>{fmt(done.total)}</b> by {done.mode === 'upi' ? 'UPI' : 'cash'}.</span></div>
+            <div className="banner info"><span>{done.mode === 'credit' ? <><b>{fmt(done.total)}</b> was taken off the customer’s account. Pay nothing in cash.</> : <>Pay the customer <b>{fmt(done.total)}</b> by {done.mode === 'upi' ? 'UPI' : 'cash'}.</>}</span></div>
             <table className="t"><tbody>{done.lines.map((l, i) => <tr key={i}><td>{l.n}</td><td className="r">{qf(l.q)} {l.u}</td><td>{l.restock ? 'Back in stock' : 'Damaged, kept out of stock'}</td><td className="r">{fmt(l.amt)}</td></tr>)}</tbody></table>
           </div>
           <footer><button className="btn" type="button" onClick={() => { setDone(null); onBack(); }}>Another return</button><button className="btn pri" type="button" onClick={() => setDone(null)}>Done</button></footer>

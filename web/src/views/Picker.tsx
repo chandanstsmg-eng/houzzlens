@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef, useEffect } from 'react';
 import { fmt, qf } from '../format.ts';
 import type { Product } from '../../../shared/types.ts';
+import { Icon } from '../icons.tsx';
 
 export function searchProds(list: Product[], q: string) {
   const t = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -27,7 +28,8 @@ export function Picker({ products, onPick, placeholder, id, forBill }: { product
     onPick(p); setQ(''); setHi(0);
   };
   return (
-    <div className="pick" ref={box}>
+    <div className="pick search" ref={box}>
+      <Icon name="search" size={16} />
       <input
         className="inp" id={id} value={q} placeholder={placeholder} autoComplete="off" aria-label={placeholder}
         role="combobox" aria-expanded={!!q.trim()} aria-controls={id + '-dd'}
@@ -42,7 +44,7 @@ export function Picker({ products, onPick, placeholder, id, forBill }: { product
         <div className="dd" id={id + '-dd'} role="listbox">
           {res.length ? res.map((p, i) => (
             <button key={p.id} type="button" role="option" aria-selected={i === hi} className={i === hi ? 'hi' : ''} disabled={forBill && p.stock <= 0} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>
-              <span><b style={{ fontWeight: 500 }}>{p.name}</b><span className="small muted" style={{ display: 'block' }}>{p.sku}, rack {p.rack || 'not set'}</span></span>
+              <span><b style={{ fontWeight: 500 }}>{p.name}</b><span className="small muted" style={{ display: 'block' }}><span className="code">{p.sku}</span> · rack {p.rack || 'not set'}</span></span>
               <span className={'small' + (p.stock <= 0 ? '' : ' muted')} style={p.stock <= 0 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{p.stock <= 0 ? 'Out of stock' : `${qf(p.stock)} ${p.unit} in stock`}</span>
               <b className="num">{forBill ? fmt(p.price) : fmt(p.cost ?? 0)}</b>
             </button>

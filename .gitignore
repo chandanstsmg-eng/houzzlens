@@ -4,3 +4,9 @@ data/
 .env
 *.log
 web/public/ocr/
+.vercel
+
+.vercel
+.env*
+
+.claude/settings.local.json

@@ -1,5 +1,7 @@
 import { QueryClient, useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import type { Customer, Statement, Quote, QuoteSummary } from '../../shared/types.ts';
+import type { WaStatus, WaLogRow, GstReport } from '../../shared/types.ts';
 import type { Bootstrap, Product, Shop, Sale, SaleSummary, ReturnRec, StockIn, Move, Expense, Stats, StaffRow, Device, Supplier, SupplierDetail, Analytics, Alert, PriceChange } from '../../shared/types.ts';
 
 export class ApiError extends Error {
@@ -60,6 +62,18 @@ export const useExpenses = (f: Record<string, unknown>) => useQuery({ queryKey: 
 export const useStaff = () => useQuery({ queryKey: ['staff'], queryFn: () => get<StaffRow[]>('/api/staff') });
 export const useDevices = () => useQuery({ queryKey: ['devices'], queryFn: () => get<Device[]>('/api/devices') });
 
+/* Pro: customer credit (khata) and quotations */
+export const useCustomers = (f: Record<string, unknown>, enabled = true) => useQuery({ queryKey: ['customers', f], queryFn: () => get<Customer[]>('/api/customers' + qs(f)), placeholderData: keepPreviousData, enabled });
+export const useCustomer = (id: string | null) => useQuery({ queryKey: ['customer', id], queryFn: () => get<Customer>(`/api/customers/${id}`), enabled: !!id });
+export const useStatement = (id: string | null, f: Record<string, unknown>) => useQuery({ queryKey: ['statement', id, f], queryFn: () => get<Statement>(`/api/customers/${id}/statement` + qs(f)), enabled: !!id, placeholderData: keepPreviousData });
+export const useQuotes = (f: Record<string, unknown>) => useQuery({ queryKey: ['quotes', f], queryFn: () => get<QuoteSummary[]>('/api/quotes' + qs(f)), placeholderData: keepPreviousData });
+export const useQuote = (id: string | null) => useQuery({ queryKey: ['quote', id], queryFn: () => get<Quote>(`/api/quotes/${id}`), enabled: !!id });
+
+/* WhatsApp (links for every plan, automatic sending on Pro) and GST returns (Pro) */
+export const useWaStatus = () => useQuery({ queryKey: ['wastatus'], queryFn: () => get<WaStatus>('/api/whatsapp/status'), staleTime: 300_000 });
+export const useWaLog = (enabled = true) => useQuery({ queryKey: ['walog'], queryFn: () => get<WaLogRow[]>('/api/whatsapp/log'), enabled, refetchInterval: 60_000 });
+export const useGst = (from: string, to: string) => useQuery({ queryKey: ['gst', from, to], queryFn: () => get<GstReport>('/api/gst' + qs({ from, to })), placeholderData: keepPreviousData });
+
 /* ----- live updates from other counters ----- */
 const TOPIC_KEYS: Record<string, string[]> = {
   products: ['products', 'lastrecv', 'analytics', 'alerts', 'supplier', 'prices'],
@@ -71,6 +85,8 @@ const TOPIC_KEYS: Record<string, string[]> = {
   staff: ['staff', 'boot'],
   settings: ['settings', 'boot'],
   devices: ['devices'],
+  customers: ['customers', 'customer', 'statement', 'stats'],
+  quotes: ['quotes', 'quote'],
 };
 export function invalidate(topics: string[]) {
   const keys = new Set(topics.flatMap((t) => TOPIC_KEYS[t] || [t]));

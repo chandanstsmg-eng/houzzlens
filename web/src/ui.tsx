@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Product } from '../../shared/types.ts';
+import { Icon } from './icons.tsx';
 
 /* ----- router: real URLs, no library ----- */
 const routeSubs = new Set<() => void>();
 window.addEventListener('popstate', () => routeSubs.forEach((f) => f()));
 export function navigate(path: string, replace = false) {
-  if (location.pathname === path) return;
+  if (location.pathname + location.search === path) return;
   history[replace ? 'replaceState' : 'pushState'](null, '', path);
   routeSubs.forEach((f) => f());
   window.scrollTo(0, 0);
 }
-export const useRoute = () => useSyncExternalStore((f) => { routeSubs.add(f); return () => routeSubs.delete(f); }, () => location.pathname);
+const subRoute = (f: () => void) => { routeSubs.add(f); return () => { routeSubs.delete(f); }; };
+export const useRoute = () => useSyncExternalStore(subRoute, () => location.pathname);
+/** Pages that read ?query values re-render when only the query changes (tabs, filters, ?open=). */
+export const useUrl = () => useSyncExternalStore(subRoute, () => location.pathname + location.search);
 
 /* ----- toasts ----- */
 type T = { id: number; msg: string; bad: boolean };
@@ -70,7 +74,22 @@ export function Modal({ children, onClose, label }: { children: ReactNode; onClo
     </div>, document.body);
 }
 export function DlgHead({ title, onClose, children }: { title: ReactNode; onClose?: () => void; children?: ReactNode }) {
-  return <header><h2>{title}</h2>{children}{onClose && <button className="x" type="button" onClick={onClose} aria-label="Close">×</button>}</header>;
+  return <header><h2>{title}</h2>{children}{onClose && <button className="icon-btn" type="button" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>}</header>;
+}
+
+/** The one search field used on every page: icon inside, clear button once there is text. */
+export function SearchBox({ value, onChange, placeholder, label = 'Search', big, autoFocus, inputRef, onKeyDown, onClear, id }: {
+  value: string; onChange: (v: string) => void; placeholder: string; label?: string; big?: boolean; autoFocus?: boolean;
+  inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void; onClear?: () => void; id?: string;
+}) {
+  return (
+    <div className={'search' + (big ? ' big' : '')} role="search">
+      <Icon name="search" size={big ? 18 : 16} />
+      <input ref={inputRef} id={id} className="inp" type="search" value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown}
+        placeholder={placeholder} aria-label={label} autoFocus={autoFocus} autoComplete="off" spellCheck={false} />
+      {value && <button type="button" className="search-x" aria-label="Clear search" onClick={() => { onChange(''); onClear?.(); }}><Icon name="x" size={14} /></button>}
+    </div>
+  );
 }
 
 /** Yes/no question. Resolves through onYes; shows a spinner while it runs. */

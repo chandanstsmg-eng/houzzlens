@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useExpenses, api, invalidate } from '../api.ts';
 import { PageHead, DateIn, Modal, DlgHead, Confirm, toast, Loading, Empty } from '../ui.tsx';
+import { Icon } from '../icons.tsx';
 import { fmt, fmt0, fmtDY, today, plural } from '../format.ts';
 import { EXP_CATS, toP, sum } from '../../../shared/calc.ts';
 import { HBars } from './Dashboard.tsx';
@@ -28,7 +29,7 @@ export function Expenses() {
           <thead><tr><th>Date</th><th>Category</th><th>Note</th><th>Paid by</th><th>Entered by</th><th className="r">Amount</th><th style={{ width: 44 }} /></tr></thead>
           <tbody>{!rows ? <Loading cols={7} /> : rows.length ? rows.map((e) => (
             <tr key={e.id}><td>{fmtDY(e.d)}</td><td>{e.cat}</td><td className="muted">{e.note}</td><td>{e.mode === 'upi' ? 'UPI or bank' : 'Cash'}</td><td>{e.byName}</td><td className="r"><b>{fmt(e.amt)}</b></td>
-              <td><button className="x" type="button" onClick={() => setDel(e)} aria-label="Delete expense">×</button></td></tr>
+              <td><button className="x" type="button" onClick={() => setDel(e)} aria-label="Delete expense"><Icon name="trash" size={16} /></button></td></tr>
           )) : <tr><td colSpan={7}><Empty>No expenses in these dates. Add rent, salaries, transport and other running costs here so profit stays accurate.</Empty></td></tr>}</tbody>
           {rows && rows.length > 0 && <tfoot><tr><td colSpan={5}>{plural(rows.length, 'entry', 'entries')}</td><td className="r">{fmt(tot)}</td><td /></tr></tfoot>}
         </table></div>

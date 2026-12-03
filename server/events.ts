@@ -4,10 +4,13 @@ import type { FastifyReply } from 'fastify';
    and each browser refetches just that. Owners and cashiers get the same signal; the data
    itself is still fetched through the normal, role-checked API. */
 
-export type Topic = 'products' | 'sales' | 'returns' | 'stock' | 'expenses' | 'staff' | 'settings' | 'devices' | 'suppliers';
+export type Topic = 'products' | 'sales' | 'returns' | 'stock' | 'expenses' | 'staff' | 'settings' | 'devices' | 'suppliers' | 'customers' | 'quotes';
 
 export class Bus {
   private clients = new Set<{ reply: FastifyReply; staffId: string; deviceId: string; role: string }>();
+
+  /** How many screens are listening right now. */
+  get size() { return this.clients.size; }
 
   /** Low-stock and similar alerts go only to the owner's open screens. */
   alertOwners(payload: { title: string; body: string }) {

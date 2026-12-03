@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useProducts, useShop, useAnalytics, api, invalidate } from '../api.ts';
-import { PageHead, navigate, useRoute, toast, toastErr, Empty, Loading } from '../ui.tsx';
+import { PageHead, navigate, useUrl, toast, toastErr, Empty, Loading, SearchBox } from '../ui.tsx';
 import { fmt, rs } from '../format.ts';
 import { marginOf, tidyPrice, toP } from '../../../shared/calc.ts';
 
@@ -8,7 +8,7 @@ type Tool = 'up' | 'down' | 'margin' | 'suggest';
 
 /** Change selling prices one by one or many at once. Nothing is saved until Save is pressed; every change is kept in each product's price history. */
 export function Prices() {
-  useRoute();
+  useUrl();
   const prods = useProducts();
   const shop = useShop();
   const an = useAnalytics();
@@ -78,9 +78,9 @@ export function Prices() {
         <span className="note" style={{ marginLeft: 'auto', maxWidth: 380 }}>Prices include GST. Suggested prices keep each item’s own margin when its cost went up, or lift a very thin margin to 12%.</span>
       </div></div>
       <div className="bar">
-        <label className="fld grow"><span>Search</span><input className="inp" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or code" /></label>
-        <label className="fld"><span>Category</span><select className="inp" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}</select></label>
-        <label className="fld"><span>Supplier</span><select className="inp" value={sup} onChange={(e) => setSup(e.target.value)}><option value="">All suppliers</option>{sups.map((s) => <option key={s}>{s}</option>)}</select></label>
+        <SearchBox value={q} onChange={setQ} placeholder="Search product name or code…" />
+        <label className="fld"><select className="inp" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label className="fld"><select className="inp" aria-label="Supplier" value={sup} onChange={(e) => setSup(e.target.value)}><option value="">All suppliers</option>{sups.map((s) => <option key={s}>{s}</option>)}</select></label>
       </div>
       <div className="tw"><table className="t">
         <thead><tr><th style={{ width: 34 }}><input type="checkbox" aria-label="Select all" checked={rows.length > 0 && rows.every((p) => sel.has(p.id))} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((p) => p.id)) : new Set())} /></th>

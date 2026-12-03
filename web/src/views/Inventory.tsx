@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useAnalytics, useSuppliers, useShop } from '../api.ts';
-import { PageHead, navigate, useRoute, Empty, toast, saveBlob } from '../ui.tsx';
+import { PageHead, navigate, useUrl, Empty, toast, saveBlob, SearchBox } from '../ui.tsx';
 import { fmt0, fmtDY, qf, today, plural } from '../format.ts';
 import { setRecv, getWork } from '../store.ts';
 import { HBars } from './Dashboard.tsx';
 import type { ProductInsight } from '../../../shared/types.ts';
+import { openWa } from '../wa.ts';
 
 type F = 'all' | 'reorder' | 'out' | 'slow' | 'dead';
 const STATUS: Record<ProductInsight['status'], [string, string]> = {
@@ -21,7 +22,7 @@ export function receiveList(items: { id: string; qty: number; cost: number }[]) 
 }
 
 export function Inventory() {
-  useRoute();
+  useUrl();
   const a = useAnalytics();
   const sups = useSuppliers();
   const shop = useShop();
@@ -52,8 +53,7 @@ export function Inventory() {
     const [supName, list] = [...by.entries()][0];
     const s = (sups.data || []).find((x) => x.name === supName);
     const msg = `Order from ${shop.data?.name ?? 'our shop'} (${fmtDY(today())}):\n` + list.map((p, i) => `${i + 1}. ${p.name} - ${qf(p.suggestQty)} ${p.unit}`).join('\n') + '\nPlease confirm availability and rate. Thank you.';
-    const phone = (s?.phone || '').replace(/\D/g, '');
-    window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    openWa(s?.phone || '', msg);
     if (by.size > 1) toast(`Opened the order for ${supName}. Select items of one supplier at a time for the others.`);
   };
 
@@ -80,11 +80,11 @@ export function Inventory() {
             </button>
           ))}
         </div>
-        <div className="dgrid" style={{ gridTemplateColumns: 'minmax(0,3fr) minmax(0,1fr)' }}>
+        <div>
           <div>
             <div className="bar">
-              <label className="fld grow"><span>Search</span><input className="inp" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Product, code or supplier" /></label>
-              <label className="fld"><span>Category</span><select className="inp" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <SearchBox value={q} onChange={setQ} placeholder="Search product, code or supplier…" />
+              <label className="fld"><select className="inp" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}</select></label>
             </div>
             <div className="tw"><table className="t">
               <thead><tr><th style={{ width: 34 }}><input type="checkbox" aria-label="Select all" checked={rows.length > 0 && chosen.length === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((p) => p.id)) : new Set())} /></th>
@@ -94,12 +94,12 @@ export function Inventory() {
                 return (
                   <tr key={p.id} className="click" onClick={() => toggle(p.id)}>
                     <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} /></td>
-                    <td><b style={{ fontWeight: 500 }}>{p.name}</b><span className="sub">{p.sku} · {p.cat}</span></td>
+                    <td style={{ minWidth: 220 }}><b style={{ fontWeight: 500 }}>{p.name}</b><span className="sub"><span className="code">{p.sku}</span> · {p.cat}</span></td>
                     <td className="small">{p.supplier || <span className="muted">Not set</span>}</td>
                     <td className="r"><b>{qf(p.stock)}</b> {p.unit}<span className="sub">min {qf(p.min)}</span></td>
                     <td className="r">{p.perDay ? qf(p.perDay) : '—'}</td>
                     <td className="r">{p.daysLeft === null ? <span className="muted">—</span> : <span className={'days' + (p.daysLeft <= 3 ? ' d-bad' : p.daysLeft <= 7 ? ' d-warn' : '')}>{p.daysLeft > 365 ? '1 yr+' : p.daysLeft}</span>}</td>
-                    <td className="small">{p.lastSold ? fmtDY(p.lastSold) : <span className="muted">Never</span>}</td>
+                    <td className="small" style={{ whiteSpace: 'nowrap' }}>{p.lastSold ? fmtDY(p.lastSold) : <span className="muted">Never</span>}</td>
                     <td className="r">{fmt0(p.value)}</td>
                     <td><span className={'pill ' + cls}>{label}</span></td>
                     <td className="r">{p.suggestQty ? <b>{qf(p.suggestQty)} {p.unit}</b> : <span className="muted">—</span>}</td>
@@ -109,7 +109,7 @@ export function Inventory() {
             </table></div>
             <p className="note">“Sells a day” averages the last 30 and 90 days. The suggested order covers {shop.data?.cover_days ?? 30} days of sales plus the minimum quantity (change it in Shop details). Tick items to order only those.</p>
           </div>
-          <div className="stack" style={{ alignSelf: 'start' }}>
+          <div className="dgrid" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', marginTop: 20 }}>
             <section className="panel"><header><h2>Stock value by category</h2></header><div className="pad">
               <HBars items={an.cats.filter((c) => c.value > 0).sort((x, y) => y.value - x.value).map((c) => ({ n: c.n, v: c.value }))} fmtv={(i) => fmt0(i.v)} emptyText="No stock yet." />
             </div></section>

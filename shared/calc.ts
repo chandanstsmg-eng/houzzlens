@@ -10,6 +10,34 @@ export const parseNum = (s: unknown) => {
 /** rupees text -> paise */
 export const toP = (s: unknown) => Math.round(parseNum(s) * 100);
 
+/** GST state codes: the first two digits of a GSTIN. */
+const GST_STATES: Record<string, string> = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana',
+  '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh', '13': 'Nagaland',
+  '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand',
+  '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '26': 'Dadra and Nagar Haveli and Daman and Diu',
+  '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry',
+  '35': 'Andaman and Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory',
+};
+export function gstState(gstin: string) {
+  const code = String(gstin || '').slice(0, 2);
+  return GST_STATES[code] ? { code, name: GST_STATES[code] } : null;
+}
+/** A sale to a registered business in another state is taxed as IGST instead of CGST + SGST. */
+export const isInterState = (shopGstin: string, custGstin: string) =>
+  !!(gstState(shopGstin) && gstState(custGstin) && shopGstin.slice(0, 2) !== custGstin.slice(0, 2));
+
+/** A customer's 10-digit Indian phone number as plain digits, or null if it is not one.
+    Accepts how people write it: spaces, dashes, +91, 91 or a leading 0. */
+export function normPhone(s: string) {
+  let d = String(s).replace(/[\s\-().]/g, '');
+  if (!/^\+?\d+$/.test(d)) return null;
+  d = d.replace(/^\+/, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^\d{10}$/.test(d) ? d : null;
+}
+
 export interface CalcLine { q: number; r: number; g: number }
 export interface CalcOut { gross: number; disc: number; net: number; tx: number; tax: number }
 export interface Bill {

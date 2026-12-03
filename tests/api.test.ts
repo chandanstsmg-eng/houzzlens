@@ -94,7 +94,7 @@ describe('billing', () => {
   it('computes the bill on the server: discount, GST and round-off', async () => {
     const r = await owner.post('/api/sales', {
       lines: [{ pid: P.switch, q: 3, rate: 4500 }, { pid: P.cement, q: 2, rate: 41000 }],
-      discType: 'amt', discVal: 10.5, cust: { name: 'Kumar', phone: '98450', gstin: '' }, pay: { mode: 'cash', cash: 0, upi: 0, card: 0 },
+      discType: 'amt', discVal: 10.5, cust: { name: 'Kumar', phone: '+91 98450 12345', gstin: '' }, pay: { mode: 'cash', cash: 0, upi: 0, card: 0 },
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const s = r.body.sale;
@@ -107,30 +107,48 @@ describe('billing', () => {
     expect(s.pay.cash).toBe(s.total);
     expect(s.no).toBe('INV-0001');
     expect(s.cust.name).toBe('Kumar');
+    expect(s.cust.phone).toBe('9845012345');   // saved as plain digits, whatever way it was typed
     const prods = (await owner.get('/api/products')).body;
     expect(prods.find((p: any) => p.id === P.switch).stock).toBe(47);
+  });
+
+  it('refuses a bill without the customer’s name and a valid mobile number', async () => {
+    const bill = (cust: { name: string; phone: string }) => owner.post('/api/sales', {
+      lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { ...cust, gstin: '' }, pay: { mode: 'cash', cash: 0, upi: 0, card: 0 },
+    });
+    const stock = async () => (await owner.get('/api/products')).body.find((p: any) => p.id === P.switch).stock;
+    const before = await stock();
+    const noName = await bill({ name: '  ', phone: '9845012345' });
+    expect(noName.status).toBe(400);
+    expect(noName.body.error).toMatch(/customer’s name/);
+    for (const phone of ['', '98450', '98450 1234x', '984501234567']) {
+      const r = await bill({ name: 'Kumar', phone });
+      expect(r.status, phone).toBe(400);
+      expect(r.body.error).toMatch(/10-digit mobile/);
+    }
+    expect(await stock()).toBe(before);   // nothing was sold
   });
 
   it('never sells more than is in stock, even with the item on two lines', async () => {
     const r = await owner.post('/api/sales', {
       lines: [{ pid: P.wire, q: 2, rate: 189000 }, { pid: P.wire, q: 2, rate: 189000 }],
-      discType: 'amt', discVal: 0, cust: { name: '', phone: '', gstin: '' }, pay: { mode: 'upi', cash: 0, upi: 0, card: 0 },
+      discType: 'amt', discVal: 0, cust: { name: 'Walk-in', phone: '9845012345', gstin: '' }, pay: { mode: 'upi', cash: 0, upi: 0, card: 0 },
     });
     expect(r.status).toBe(409);
     expect(r.body.error).toMatch(/Only 3 roll/);
   });
 
   it('two counters billing the last units at once: exactly one wins', async () => {
-    const body = { lines: [{ pid: P.wire, q: 3, rate: 189000 }], discType: 'amt', discVal: 0, cust: { name: '', phone: '', gstin: '' }, pay: { mode: 'card', cash: 0, upi: 0, card: 0 } };
+    const body = { lines: [{ pid: P.wire, q: 3, rate: 189000 }], discType: 'amt', discVal: 0, cust: { name: 'Walk-in', phone: '9845012345', gstin: '' }, pay: { mode: 'card', cash: 0, upi: 0, card: 0 } };
     const res = await Promise.all([owner.post('/api/sales', body), owner.post('/api/sales', body)]);
     expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
     expect((await owner.get('/api/products')).body.find((p: any) => p.id === P.wire).stock).toBe(0);
   });
 
   it('split payments must add up', async () => {
-    const r = await owner.post('/api/sales', { lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { name: '', phone: '', gstin: '' }, pay: { mode: 'split', cash: 2000, upi: 2000, card: 0 } });
+    const r = await owner.post('/api/sales', { lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { name: 'Walk-in', phone: '9845012345', gstin: '' }, pay: { mode: 'split', cash: 2000, upi: 2000, card: 0 } });
     expect(r.status).toBe(400);
-    const ok = await owner.post('/api/sales', { lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { name: '', phone: '', gstin: '' }, pay: { mode: 'split', cash: 2000, upi: 2500, card: 0 } });
+    const ok = await owner.post('/api/sales', { lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { name: 'Walk-in', phone: '9845012345', gstin: '' }, pay: { mode: 'split', cash: 2000, upi: 2500, card: 0 } });
     expect(ok.status).toBe(200);
   });
 
@@ -152,7 +170,7 @@ describe('billing', () => {
 
   it('exchange: returned items are credited against the new bill', async () => {
     const r = await owner.post('/api/sales', {
-      lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { name: '', phone: '', gstin: '' }, pay: { mode: 'cash', cash: 0, upi: 0, card: 0 },
+      lines: [{ pid: P.switch, q: 1, rate: 4500 }], discType: 'amt', discVal: 0, cust: { name: 'Walk-in', phone: '9845012345', gstin: '' }, pay: { mode: 'cash', cash: 0, upi: 0, card: 0 },
       exchange: { saleId, lines: [{ i: 1, q: 1 }], reason: 'Wrong item given' },
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -290,5 +308,19 @@ describe('stock and money', () => {
     expect((await c.get('/api/products')).status).toBe(200);
     await owner.patch(`/api/staff/${cashierId}`, { active: false });
     expect((await c.get('/api/products')).status).toBe(401);
+  });
+});
+
+describe('shop details', () => {
+  it('saves the bill paper, accepting old and new names of a time zone', async () => {
+    const shop = (await owner.get('/api/settings')).body;
+    for (const [tz, paper] of [['Asia/Kolkata', 'a4'], ['Asia/Calcutta', '80mm'], ['Asia/Kolkata', 'a5']] as const) {
+      const r = await owner.put('/api/settings', { ...shop, tz, paper });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect((await owner.get('/api/settings')).body.paper).toBe(paper);
+    }
+    const bad = await owner.put('/api/settings', { ...shop, tz: 'Mars/Olympus' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/time zone/);
   });
 });

@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useSuppliers, useSupplier, useProducts, useShop, api, invalidate } from '../api.ts';
-import { PageHead, Modal, DlgHead, toast, Loading, Empty, navigate } from '../ui.tsx';
+import { PageHead, Modal, DlgHead, toast, Loading, Empty, navigate, SearchBox } from '../ui.tsx';
 import { fmt, fmt0, fmtDY, qf, today } from '../format.ts';
 import { setRecv } from '../store.ts';
 import type { Supplier } from '../../../shared/types.ts';
+import { waLink } from '../wa.ts';
 
-const waLink = (phone: string, text = '') => { const p = phone.replace(/\D/g, ''); return `https://wa.me/${p.length === 10 ? '91' + p : p}${text ? '?text=' + encodeURIComponent(text) : ''}`; };
 
 export function Suppliers() {
   const q = useSuppliers();
@@ -19,7 +19,7 @@ export function Suppliers() {
       <button className="btn pri" type="button" onClick={() => setEdit('new')}>Add supplier</button>
     </PageHead>
     <div className="pbody">
-      <div className="bar"><label className="fld grow" style={{ maxWidth: 420 }}><span>Search</span><input className="inp" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name, contact, phone or area" /></label></div>
+      <div className="bar"><SearchBox value={find} onChange={setFind} placeholder="Search name, contact, phone or area…" /></div>
       <div className="tw"><table className="t">
         <thead><tr><th>Supplier</th><th>Contact</th><th>Address</th><th className="r">Products</th><th>Last delivery</th><th className="r">Bought so far</th><th>Needs ordering</th></tr></thead>
         <tbody>{!q.data ? <Loading cols={7} /> : rows.length ? rows.map((s) => (

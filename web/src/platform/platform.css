@@ -1,0 +1,54 @@
+/* Platform console: only what design.css / app.css do not already have. */
+.pshell .rail{background:#1D1B18;border-color:#1D1B18}
+.pshell .rail .brand-t b,.pshell .rail .who-t b{color:#fff}
+.pshell .rail .brand-t span,.pshell .rail .who-t span{color:rgba(255,255,255,.6)}
+.pshell .rail .nav button{color:rgba(255,255,255,.78)}
+.pshell .rail .nav button:hover{background:rgba(255,255,255,.08);color:#fff}
+.pshell .rail .nav button[aria-current="page"]{background:rgba(255,255,255,.14);color:#fff}
+.pshell .rail .nav button[aria-current="page"] .ic{color:#D4A43A}
+.pshell .rail .icon-btn{color:rgba(255,255,255,.75)}
+.pshell .rail .icon-btn:hover{background:rgba(255,255,255,.1);color:#fff}
+.pshell .rail .av{background:#D4A43A;color:#1D1B18}
+.pshell .rail-foot{border-color:rgba(255,255,255,.12)}
+.pnote{text-align:left}
+.psec{margin-bottom:12px}
+.psec>header .acts{display:flex;gap:8px}
+.psec>header>div h2+div{margin-top:2px}
+.pban{margin-bottom:12px}
+.pacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pplan{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:5px;font-size:12px;font-weight:600;letter-spacing:.01em;white-space:nowrap;vertical-align:middle;line-height:1}
+.pplan.standard{background:var(--line2);color:var(--ink2)}
+.pplan.pro{background:var(--brass-bg);color:var(--brass-ink)}
+.phead h1 .pill,.phead h1 .pplan{vertical-align:middle;margin-left:4px}
+.pwarn{color:var(--warn)!important;font-weight:500}
+.pbad{color:var(--bad)!important;font-weight:500}
+.pclip{max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pfeed{list-style:none;margin:0;padding:0}
+.pfeed li{padding:8px 0;border-bottom:1px solid var(--line2);font-size:13px}
+.pfeed li:last-child{border-bottom:0}
+.pfeed .sub{display:block}
+.pdl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}
+.pdl dt{color:var(--muted);font-size:13px}
+.pdl dd{margin:0}
+.pdl .sub{display:inline;margin-left:8px}
+.psecret{display:flex;flex-direction:column;gap:4px}
+.psecret>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.psecret code,.phandover code{font:500 15px var(--mono);background:var(--sunk);border:1px solid var(--line);border-radius:6px;padding:4px 8px;word-break:break-all;user-select:all}
+.phandover{max-width:720px}
+.pform{display:flex;flex-direction:column;gap:0}
+.pplans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pfeat{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.pfeat li{padding-left:22px;position:relative}
+.pfeat li::before{position:absolute;left:0;top:0;font-weight:700}
+.pfeat li.on::before{content:"✓";color:var(--ok)}
+.pfeat li.off{color:var(--faint)}
+.pfeat li.off::before{content:"–"}
+.pguide{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.ptpls{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.ptpl{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--sunk)}
+.ptpl-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ptpl-h .btn{margin-left:auto}
+.ptpl p{margin:6px 0;white-space:pre-wrap;font-size:13px}
+.ppager{display:flex;gap:12px;align-items:center;justify-content:center;margin-top:12px}
+.pbody.stack{gap:0}
+@media (max-width:860px){.pplans{grid-template-columns:1fr}.pclip{max-width:200px}}

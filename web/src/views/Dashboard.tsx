@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useStats, useSales, useAnalytics, useBoot } from '../api.ts';
+import { useStats, useSales, useAnalytics, useShop } from '../api.ts';
+import { Icon } from '../icons.tsx';
 import { PageHead, Seg, navigate, Empty } from '../ui.tsx';
 import { fmt, fmt0, fmtK, fmtD, fmtDY, addDays, dparse, DOW, MON, qf, rangeOf, today } from '../format.ts';
 import { SalesTable } from './Bills.tsx';
@@ -7,7 +8,8 @@ import { restock } from './Stock.tsx';
 import type { Stats, Analytics } from '../../../shared/types.ts';
 
 type Range = 'today' | '7d' | '30d' | 'month' | 'custom';
-const C = { sales: '#2D5BD3', gp: '#14B88E', sel: '#0F1C2E', grid: '#E7EBF1', axis: '#B6C0CE', text: '#5A6779' };
+const C = { sales: '#1F5640', gp: '#D4A43A', sel: '#1D1B18', selBg: '#F3F0E9', grid: '#EEEAE2', axis: '#D3CDC0', text: '#6F695F', ink: '#1D1B18', cash: '#1F5640', upi: '#D4A43A', card: '#A29C91' };
+const TAG: Record<string, string> = { good: 'Going well', warn: 'Worth a look', bad: 'Act now', info: 'Pattern' };
 
 function niceMax(p: number) { const r = Math.max(p / 100, 1), pw = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map((m) => m * pw).find((v) => v >= r)! * 100; }
 const change = (a: number, b: number) => (b ? ((a - b) / Math.abs(b)) * 100 : null);
@@ -33,16 +35,16 @@ function Chart({ st, from, to, hourly, day, onDay }: { st: Stats; from: string; 
   const every = Math.ceil(pts.length / 16);
   return (
     <div className="chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Sales by ${hourly ? 'hour' : 'day'}`} fontFamily="Barlow, Arial, sans-serif">
-        {[0, 1, 2, 3, 4].map((i) => { const v = (mx * i) / 4; return <g key={i}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={i ? C.grid : C.axis} /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="12" fill={C.text}>{fmtK(v)}</text></g>; })}
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Sales by ${hourly ? 'hour' : 'day'}`} fontFamily="'IBM Plex Sans', Arial, sans-serif">
+        {[0, 1, 2, 3, 4].map((i) => { const v = (mx * i) / 4; return <g key={i}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={i ? C.grid : C.axis} strokeDasharray={i ? '3 4' : undefined} /><text x={L - 10} y={y(v) + 4} textAnchor="end" fontSize="11" fill={C.text}>{fmtK(v)}</text></g>; })}
         {pts.map((p, i) => {
           const cx = L + pw * i + pw / 2, sel = day === p.k;
           return (
             <g key={p.k} className="bar-g" data-tip={p.tip} onClick={hourly ? undefined : () => onDay(p.k)}>
-              <rect x={L + pw * i} y={T} width={pw} height={H - T - B} fill={sel ? '#E8EEFC' : 'transparent'} />
-              <rect className="b1" x={cx - bw / 2} y={y(p.v)} width={bw} height={Math.max(0, y(0) - y(p.v))} rx="2" fill={sel ? C.sel : C.sales} />
-              {p.gp > 0 && <rect x={cx - bw / 2} y={y(p.gp)} width={bw} height={y(0) - y(p.gp)} rx="2" fill={C.gp} />}
-              {i % every === 0 && <><text x={cx} y={H - 14} textAnchor="middle" fontSize="12" fill="#132033" fontWeight={sel ? 600 : 400}>{p.lab}</text>
+              <rect x={L + pw * i} y={T} width={pw} height={H - T - B} fill={sel ? C.selBg : 'transparent'} rx="4" />
+              <rect className="b1" x={cx - bw / 2} y={y(p.v)} width={bw} height={Math.max(0, y(0) - y(p.v))} rx="2.5" fill={sel ? C.sel : C.sales} />
+              {p.gp > 0 && <rect x={cx - bw / 2} y={y(p.gp)} width={bw} height={y(0) - y(p.gp)} rx="2.5" fill={C.gp} />}
+              {i % every === 0 && <><text x={cx} y={H - 14} textAnchor="middle" fontSize="11" fill={sel ? C.ink : C.text} fontWeight={sel ? 600 : 400}>{p.lab}</text>
                 {p.dow && pts.length <= 16 && <text x={cx} y={H - 1} textAnchor="middle" fontSize="11" fill={C.text}>{p.dow}</text>}</>}
             </g>
           );
@@ -67,10 +69,8 @@ function MiniBars({ items, highlightTop }: { items: { k: string; lab: string; v:
   ))}</div>;
 }
 
-function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
-
 export function Dashboard() {
-  const boot = useBoot();
+  const shop = useShop();
   const a = useAnalytics();
   const [range, setRange] = useState<Range>('30d');
   const [cf, setCf] = useState({ from: addDays(today(), -13), to: today() });
@@ -80,30 +80,30 @@ export function Dashboard() {
   const cur = useStats(from, to);
   const bills = useSales({ from: day || from, to: day || to, limit: 60 });
   const st = cur.data, an = a.data;
-  const name = boot.data?.me?.name.split(' ')[0];
+  const wd = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dparse(today()).getDay()];
 
   return <>
-    <PageHead title={`${greeting()}, ${name}`} sub={fmtDY(today()) + ' · how the shop is doing'}>
+    <PageHead title="Overview" sub={`${wd}, ${fmtDY(today())}${shop.data?.name ? ' · ' + shop.data.name : ''}`}>
       <button className="btn" type="button" onClick={() => navigate('/stock?tab=invoice')}>Import supplier bill</button>
       <button className="btn pri" type="button" onClick={() => navigate('/billing')}>New bill</button>
     </PageHead>
     <div className="pbody">
       {a.isError ? <div className="err-box">{a.error.message}</div> : !an ? <div className="empty"><span className="spin" /></div> : <>
         <div className="kpis k6">
-          <div className="kpi lead"><div className="lab">Today’s sales</div><div className="val">{fmt0(an.periods.today)}</div><div className="dl">{an.periods.todayBills} bills · <Delta a={an.periods.today} b={an.periods.yesterday} label="vs yesterday" /></div></div>
+          <div className="kpi"><div className="lab">Today’s sales</div><div className="val">{fmt0(an.periods.today)}</div><div className="dl">{an.periods.todayBills} bills · <Delta a={an.periods.today} b={an.periods.yesterday} label="vs yesterday" /></div></div>
           <div className="kpi"><div className="lab">Last 7 days</div><div className="val">{fmt0(an.periods.week)}</div><div className="dl"><Delta a={an.periods.week} b={an.periods.lastWeek} label="vs week before" /></div></div>
           <div className="kpi"><div className="lab">This month</div><div className="val">{fmt0(an.periods.month)}</div><div className="dl"><Delta a={an.periods.month} b={an.periods.lastMonthSameDays} label="vs same days last month" /></div></div>
           <div className="kpi"><div className="lab">Profit this month</div><div className="val" style={{ color: an.periods.monthGp - an.periods.monthExp < 0 ? 'var(--bad)' : undefined }}>{fmt0(an.periods.monthGp - an.periods.monthExp)}</div><div className="dl">Gross {fmt0(an.periods.monthGp)} less expenses {fmt0(an.periods.monthExp)}</div></div>
-          <div className="kpi tile click" role="button" tabIndex={0} onClick={() => navigate('/inventory')}><div className="lab">Stock value</div><div className="val">{fmt0(an.stock.valueCost)}</div><div className="dl">At cost · sells for {fmt0(an.stock.valueRetail)}</div></div>
-          <div className="kpi tile click" role="button" tabIndex={0} onClick={() => navigate('/inventory?f=reorder')}><div className="lab">Needs restocking</div>
+          <button className="kpi click" type="button" onClick={() => navigate('/inventory')}><div className="lab">Stock value</div><div className="val">{fmt0(an.stock.valueCost)}</div><div className="dl">At cost · sells for {fmt0(an.stock.valueRetail)}</div></button>
+          <button className="kpi click" type="button" onClick={() => navigate('/inventory?f=reorder')}><div className="lab">Needs restocking</div>
             <div className="val" style={{ color: an.stock.out ? 'var(--bad)' : an.stock.low + an.stock.soon ? 'var(--warn)' : 'var(--ok)' }}>{an.stock.out + an.stock.low + an.stock.soon}</div>
-            <div className="dl">{an.stock.out} out, {an.stock.low} low, {an.stock.soon} running out soon</div></div>
+            <div className="dl">{an.stock.out} out · {an.stock.low} low · {an.stock.soon} soon</div></button>
         </div>
 
         {an.insights.length > 0 && <>
-          <div className="sec-title"><h2>Suggestions for you</h2><span className="small muted">Worked out from your own sales and stock</span></div>
+          <div className="sec-title"><h2>Worth your attention</h2><span className="small muted">From your own sales and stock</span></div>
           <div className="insights">{an.insights.map((i, n) => (
-            <div key={n} className={'ins ' + i.kind}><b>{i.title}</b><p>{i.text}</p>{i.link && <button className="btn sm" type="button" onClick={() => navigate(i.link!)}>{i.action}</button>}</div>
+            <div key={n} className={'ins ' + i.kind}><span className="tag">{TAG[i.kind]}</span><b>{i.title}</b><p>{i.text}</p>{i.link && <button className="btn sm" type="button" onClick={() => navigate(i.link!)}>{i.action}<Icon name="arrow" size={14} /></button>}</div>
           ))}</div>
         </>}
 
@@ -119,10 +119,10 @@ export function Dashboard() {
         <div className="dgrid">
           <section className="panel">
             <header><h2>{range === 'today' ? 'Sales by hour' : 'Sales by day'}</h2>
-              <div className="lg"><span><i style={{ background: C.sales }} />Sales</span>{range !== 'today' && <><span><i style={{ background: C.gp }} />Gross profit</span><span>Click a day to see its bills</span></>}</div></header>
+              <div className="lg"><span><i style={{ background: C.sales }} />Sales</span>{range !== 'today' && <span><i style={{ background: C.gp }} />Gross profit</span>}</div></header>
             <div className="pad">
-              {st && <div className="small muted" style={{ marginBottom: 6 }}>
-                {fmtDY(from)}{from !== to ? ' to ' + fmtDY(to) : ''}: <b style={{ color: 'var(--ink)' }}>{fmt0(st.net)}</b> net sales, {fmt0(st.gp)} gross profit ({st.taxable > 0 ? ((st.gp / st.taxable) * 100).toFixed(1) : 0}%), {st.bills} bills, average {st.bills ? fmt0(st.gross / st.bills) : '₹0'}
+              {st && <div className="small muted" style={{ marginBottom: 10 }}>
+                {fmtDY(from)}{from !== to ? ' – ' + fmtDY(to) : ''} · <b style={{ color: 'var(--ink)' }}>{fmt0(st.net)}</b> net sales · {fmt0(st.gp)} gross profit ({st.taxable > 0 ? ((st.gp / st.taxable) * 100).toFixed(1) : 0}%) · {st.bills} bills, {st.bills ? fmt0(st.gross / st.bills) : '₹0'} average{range !== 'today' ? ' · click a day to see its bills' : ''}
               </div>}
               {st ? <Chart st={st} from={from} to={to} hourly={range === 'today'} day={day} onDay={(d) => setDay(day === d ? null : d)} /> : <div className="empty"><span className="spin" /></div>}
             </div>
@@ -160,16 +160,16 @@ export function Dashboard() {
             <header><h2>How customers paid</h2></header>
             <div className="pad">{st && <>
               {(() => { const mt = st.mode.cash + st.mode.upi + st.mode.card || 1; return <div className="split">
-                <i style={{ width: (st.mode.cash / mt) * 100 + '%', background: '#1D7A4C' }} data-tip={'Cash ' + fmt(st.mode.cash)} />
-                <i style={{ width: (st.mode.upi / mt) * 100 + '%', background: C.sales }} data-tip={'UPI ' + fmt(st.mode.upi)} />
-                <i style={{ width: (st.mode.card / mt) * 100 + '%', background: '#8A94A0' }} data-tip={'Card ' + fmt(st.mode.card)} />
+                <i style={{ width: (st.mode.cash / mt) * 100 + '%', background: C.cash }} data-tip={'Cash ' + fmt(st.mode.cash)} />
+                <i style={{ width: (st.mode.upi / mt) * 100 + '%', background: C.upi }} data-tip={'UPI ' + fmt(st.mode.upi)} />
+                <i style={{ width: (st.mode.card / mt) * 100 + '%', background: C.card }} data-tip={'Card ' + fmt(st.mode.card)} />
               </div>; })()}
               <div className="lg">
-                <span><i style={{ background: '#1D7A4C' }} />Cash <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(st.mode.cash)}</b></span>
-                <span><i style={{ background: C.sales }} />UPI <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(st.mode.upi)}</b></span>
-                <span><i style={{ background: '#8A94A0' }} />Card <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(st.mode.card)}</b></span>
+                <span><i style={{ background: C.cash }} />Cash <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(st.mode.cash)}</b></span>
+                <span><i style={{ background: C.upi }} />UPI <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(st.mode.upi)}</b></span>
+                <span><i style={{ background: C.card }} />Card <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(st.mode.card)}</b></span>
               </div>
-              <h3 style={{ marginTop: 16 }}>By cashier</h3>
+              <h3 style={{ marginTop: 20, marginBottom: 2, fontSize: 12.5, color: 'var(--muted)', fontWeight: 500 }}>By cashier</h3>
               {st.byStaff.length ? st.byStaff.map((s) => <div className="att" key={s.id}><span>{s.name}<span className="small muted"> {s.bills} bills</span></span><b className="num">{fmt0(s.total)}</b></div>) : <Empty>No bills in this period.</Empty>}
             </>}</div>
           </section>
@@ -205,7 +205,7 @@ function Restock({ an }: { an: Analytics }) {
               <span className="sub small muted" style={{ display: 'block' }}>{p.stock <= 0 ? 'None left' : `${qf(p.stock)} ${p.unit} left`}{p.daysLeft !== null && p.stock > 0 ? `, about ${p.daysLeft} days` : ''}{p.suggestQty ? ` · order ${qf(p.suggestQty)}` : ''}</span></span>
             <button className="btn sm" type="button" onClick={() => restock({ id: p.id, min: p.min, stock: p.stock, cost: p.cost, suggest: p.suggestQty })}>Receive</button>
           </div>
-        ))}<button className="btn ghost sm" style={{ marginTop: 6 }} type="button" onClick={() => navigate('/inventory?f=reorder')}>Full reorder list</button></>
+        ))}<button className="linkbtn" style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }} type="button" onClick={() => navigate('/inventory?f=reorder')}>Full reorder list<Icon name="arrow" size={14} /></button></>
           : <Empty>Every product has enough stock for the coming days.</Empty>}
         <div className="small muted" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line2)' }}>
           {an.stock.items} products in stock, worth <b className="num" style={{ color: 'var(--ink)' }}>{fmt0(an.stock.valueCost)}</b> at cost.

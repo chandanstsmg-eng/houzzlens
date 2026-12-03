@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Deps } from '../app.ts';
-import { all, one } from '../db.ts';
+import { all, one, run } from '../db.ts';
 import { needOwner, HttpError } from '../auth.ts';
 import { readInvoiceAI, aiAvailable } from '../ai.ts';
 import { parseInvoiceText, matchProduct, normText } from '../../shared/calc.ts';
@@ -11,7 +11,7 @@ import type { InvoiceRead } from '../../shared/types.ts';
 const MAX_B64 = 12 * 1024 * 1024 * 4 / 3;
 
 export async function invoiceRoutes(app: FastifyInstance, { db, today }: Deps) {
-  app.post('/api/invoice/read', async (req): Promise<InvoiceRead> => {
+  app.post('/api/invoice/read', { bodyLimit: 17 * 1024 * 1024 }, async (req): Promise<InvoiceRead> => {
     needOwner(req);
     const b = z.object({
       text: z.string().max(200_000).optional(),
@@ -59,6 +59,14 @@ export async function invoiceRoutes(app: FastifyInstance, { db, today }: Deps) {
       if (isBinary) throw new HttpError(422, 'Reading photos and PDFs is not switched on for this shop. Paste the invoice lines instead, one product per line.');
       return local();
     }
+    // the AI reader is paid per use on the platform's key: a sensible daily cap per shop
+    const capKey = 'ai_reads:' + today(), cap = Number(process.env.AI_READS_PER_DAY || 60);
+    const used = Number(one(db, 'SELECT v FROM meta WHERE k = ?', capKey)?.v || 0);
+    if (used >= cap) {
+      if (text) return local();
+      throw new HttpError(429, `This shop has read ${cap} invoice photos today, the daily limit. Paste the lines instead, or try again tomorrow.`);
+    }
+    run(db, "INSERT INTO meta (k, v) VALUES (?, '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1", capKey);
     try {
       const r = await readInvoiceAI({ text: text || undefined, file: isBinary ? { type: file!.type, data: file!.data } : undefined }, prods);
       const sid = findSupplier(r.supplier);

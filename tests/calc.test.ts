@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calcBill, rateSplit, inWords, parseInvoiceText, matchProduct, refundFor, priceFor, marginOf } from '../shared/calc.ts';
+import { calcBill, rateSplit, inWords, parseInvoiceText, matchProduct, refundFor, priceFor, marginOf, normPhone } from '../shared/calc.ts';
 
 describe('calcBill', () => {
   it('spreads a discount so line discounts add up exactly', () => {
@@ -20,6 +20,15 @@ describe('calcBill', () => {
   });
   it('exchange credit reduces what is payable', () => {
     expect(calcBill([{ q: 1, r: 10000, g: 18 }], 'amt', 0, 4000).payable).toBe(6000);
+  });
+});
+
+describe('normPhone', () => {
+  it('accepts the ways people write a mobile number and keeps the 10 digits', () => {
+    for (const s of ['9845012345', '98450 12345', '+91 98450 12345', '91-98450-12345', '09845012345']) expect(normPhone(s), s).toBe('9845012345');
+  });
+  it('rejects anything that is not 10 digits', () => {
+    for (const s of ['', '98450', '98450123456', '984501234567', '98450abcde', '+1 98450 12345']) expect(normPhone(s), s).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useProducts, useStockIn, useSuppliers, useMoves, useBoot, useShop, api, invalidate, fileToB64 } from '../api.ts';
-import { PageHead, DateIn, Modal, DlgHead, navigate, toast, toastErr, Empty, Loading, useRoute } from '../ui.tsx';
+import { PageHead, DateIn, Modal, DlgHead, navigate, toast, toastErr, Empty, Loading, useUrl, SearchBox } from '../ui.tsx';
+import { Icon } from '../icons.tsx';
 import { fmt, fmtDY, fmtT, fmtDT, qf, rs, today, plural } from '../format.ts';
 import { parseNum, toP, r3, sum, priceFor, marginOf, tidyPrice, UNITS, GST_RATES } from '../../../shared/calc.ts';
 import { useWork, setRecv, blankRecv, getWork } from '../store.ts';
@@ -24,7 +25,7 @@ export function restock(p: { id: string; min: number; stock: number; cost?: numb
 }
 
 export function Stock() {
-  useRoute();
+  useUrl();
   const raw = new URLSearchParams(location.search).get('tab');
   useEffect(() => { if (raw === 'low') navigate('/inventory?f=reorder', true); }, [raw]);
   const tab = (raw as Tab) || 'received';
@@ -121,7 +122,7 @@ function Received() {
       <DateIn label="Received from" value={f.from} onChange={set('from')} max={today()} />
       <DateIn label="Received up to" value={f.to} onChange={set('to')} max={today()} />
       <label className="fld"><span>Supplier</span><select className="inp" value={f.supplier} onChange={(e) => set('supplier')(e.target.value)}><option value="">All suppliers</option>{(sups.data || []).map((s) => <option key={s.id}>{s.name}</option>)}</select></label>
-      <label className="fld grow"><span>Search</span><input className="inp" value={f.q} onChange={(e) => set('q')(e.target.value)} placeholder="Product, invoice number or entry number" /></label>
+      <SearchBox value={f.q} onChange={set('q')} placeholder="Search product, invoice or entry number…" />
       <button className="btn" type="button" onClick={() => setF({ ...f, from: today(), to: today() })}>Today</button>
       {(f.from || f.to || f.supplier || f.q) && <button className="btn ghost" type="button" onClick={() => setF({ from: '', to: '', supplier: '', q: '' })}>Clear filters</button>}
     </div>
@@ -193,7 +194,7 @@ function Receive({ products, onDone }: { products: Product[]; onDone: Done }) {
               <td><input className="inp r" inputMode="decimal" value={l.cs} onChange={(e) => setLine(i, { cs: e.target.value })} aria-label="Cost each" />
                 {p && toP(l.cs) > (p.cost || 0) && <span className="sub" style={{ color: 'var(--warn)', fontWeight: 600 }}>Up from {fmt(p.cost || 0)}</span>}</td>
               <td className="r">{fmt(Math.round(parseNum(l.qs) * toP(l.cs)))}</td>
-              <td><button className="x" type="button" onClick={() => setRecv((r) => ({ lines: r.lines.filter((_, j) => j !== i) }))} aria-label="Remove line">×</button></td>
+              <td><button className="x" type="button" onClick={() => setRecv((r) => ({ lines: r.lines.filter((_, j) => j !== i) }))} aria-label="Remove line"><Icon name="trash" size={16} /></button></td>
             </tr>); })}</tbody>
           <tfoot><tr><td colSpan={4}>{plural(R.lines.length, 'product')}</td><td className="r">{fmt(tot)}</td><td /></tr></tfoot>
         </table></div>
@@ -293,7 +294,7 @@ function ReadInvoice({ products, onDone }: { products: Product[]; onDone: Done }
               <td><input className="inp r" inputMode="decimal" value={r.qs} onChange={(e) => upd({ qs: e.target.value })} aria-label="Quantity" /></td>
               <td><input className="inp r" inputMode="decimal" value={r.cs} onChange={(e) => upd({ cs: e.target.value, ...(r.np && !r.np.price ? { np: { ...r.np, price: rs(priceFor(toP(e.target.value), Number(r.np.gst), markup)) } } : {}) })} placeholder={p ? rs(p.cost || 0) : ''} aria-label="Cost each" />
                 {p && toP(r.cs) > (p.cost || 0) && <span className="sub" style={{ color: 'var(--warn)', fontWeight: 600 }}>Up from {fmt(p.cost || 0)}</span>}</td>
-              <td><button className="x" type="button" onClick={() => { const n = rows.filter((_, j) => j !== i); setRows(n); if (!n.length) setStep('pick'); }} aria-label="Remove line">×</button></td>
+              <td><button className="x" type="button" onClick={() => { const n = rows.filter((_, j) => j !== i); setRows(n); if (!n.length) setStep('pick'); }} aria-label="Remove line"><Icon name="trash" size={16} /></button></td>
             </tr>
             {r.pid === '__new' && r.np && <tr className="newp"><td colSpan={6}>
               <div className="row">
@@ -342,7 +343,7 @@ function Ledger() {
       <DateIn label="From" value={f.from} onChange={set('from')} max={today()} />
       <DateIn label="Up to" value={f.to} onChange={set('to')} max={today()} />
       <label className="fld"><span>Movement</span><select className="inp" value={f.type} onChange={(e) => set('type')(e.target.value)}><option value="">All movements</option>{['Received', 'Sold', 'Returned', 'Adjusted', 'Opening stock'].map((t) => <option key={t}>{t}</option>)}</select></label>
-      <label className="fld grow"><span>Search</span><input className="inp" value={f.q} onChange={(e) => set('q')(e.target.value)} placeholder="Product or bill number" /></label>
+      <SearchBox value={f.q} onChange={set('q')} placeholder="Search product or bill number…" />
     </div>
     <div className="tw"><table className="t">
       <thead><tr><th>When</th><th>Product</th><th>Movement</th><th>Reference</th><th>By</th><th className="r">Quantity</th></tr></thead>

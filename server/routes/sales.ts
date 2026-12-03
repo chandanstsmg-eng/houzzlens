@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.ts';
+import { autoBill } from '../whatsapp.ts';
 import { type DB, type Row, all, one, run, tx, uid, toM, fromM, nextNo, dayKey } from '../db.ts';
 import { need, HttpError, type Ctx } from '../auth.ts';
-import { calcBill, refundFor, sum, r3 } from '../../shared/calc.ts';
+import { calcBill, refundFor, sum, r3, normPhone } from '../../shared/calc.ts';
 import type { Sale, SaleSummary, ReturnRec, ReturnLine } from '../../shared/types.ts';
 
 const retSel = z.array(z.object({ i: z.number().int().min(0), q: z.number().positive().max(1e9), damaged: z.boolean().default(false) })).min(1).max(500);
@@ -12,10 +13,27 @@ const saleBody = z.object({
   lines: z.array(z.object({ pid: z.string().min(1).max(40), q: z.number().positive('Enter the quantity.').max(1e9), rate: z.number().int().positive('Enter the rate.').max(1e11) })).min(1, 'Add at least one item.').max(500),
   discType: z.enum(['amt', 'pct']),
   discVal: z.number().min(0).max(1e9),
-  cust: z.object({ name: z.string().trim().max(40), phone: z.string().trim().max(14), gstin: z.string().trim().toUpperCase().max(15) }),
-  pay: z.object({ mode: z.enum(['cash', 'upi', 'card', 'split']), cash: z.number().int().min(0), upi: z.number().int().min(0), card: z.number().int().min(0) }),
+  // every bill records who bought it, so it can be found again for a return or a warranty claim
+  cust: z.object({
+    name: z.string().trim().min(1, 'Enter the customer’s name.').max(40, 'Keep the customer’s name under 40 letters.'),
+    phone: z.string().trim().max(20).transform((p, ctx) => normPhone(p) ?? (ctx.addIssue({ code: 'custom', message: 'Enter the customer’s 10-digit mobile number.' }), z.NEVER)),
+    gstin: z.string().trim().toUpperCase().max(15),
+  }),
+  pay: z.object({
+    mode: z.enum(['cash', 'upi', 'card', 'split', 'credit']), cash: z.number().int().min(0), upi: z.number().int().min(0), card: z.number().int().min(0),
+    // Pro khata: the part left on the customer's account in a split
+    credit: z.number().int().min(0).max(1e11).default(0),
+  }),
   exchange: z.object({ saleId: z.string().min(1), lines: retSel, reason: z.string().trim().max(60).default('') }).optional(),
+  // Pro khata: the customer account this bill belongs to; the owner may sell past the credit limit
+  customerId: z.string().min(1).max(40).optional(),
+  overLimit: z.boolean().default(false),
+  // Pro quotations: the quotation this bill was made from
+  quoteId: z.string().min(1).max(40).optional(),
 });
+
+/** What a customer owes now. */
+export const balanceOf = (db: DB, customerId: string) => (one(db, 'SELECT COALESCE(SUM(amount), 0) AS b FROM ledger WHERE customer_id = ?', customerId)!.b as number);
 
 /** What a return against a bill is worth, line by line. Throws if more is returned than was bought. */
 function computeReturn(db: DB, saleId: string, sel: z.infer<typeof retSel>) {
@@ -45,7 +63,7 @@ export function returnedFor(db: DB, saleId: string) {
 }
 
 /** Writes a return and puts undamaged items back on the shelf. Runs inside the caller's transaction. */
-function writeReturn(db: DB, c: Ctx, tz: string, r: ReturnType<typeof computeReturn>, mode: 'cash' | 'upi' | 'exchange', reason: string, ex?: { id: string; no: string }) {
+function writeReturn(db: DB, c: Ctx, tz: string, r: ReturnType<typeof computeReturn>, mode: 'cash' | 'upi' | 'exchange' | 'credit', reason: string, ex?: { id: string; no: string }) {
   const id = uid('r'), no = nextNo(db, 'returns', 'RN'), ts = Date.now(), day = dayKey(ts, tz);
   run(db, `INSERT INTO returns (id, no, day, ts, staff_id, staff_name, sale_id, sale_no, round, total, mode, reason, ex_sale_id, ex_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, no, day, ts, c.me.id, c.me.name, r.sale.id, r.sale.no, r.round, r.total, mode, reason, ex?.id ?? null, ex?.no ?? null);
@@ -60,7 +78,7 @@ function writeReturn(db: DB, c: Ctx, tz: string, r: ReturnType<typeof computeRet
   return { id, no };
 }
 
-const payOf = (s: Row) => ({ mode: s.pay_mode, cash: s.pay_cash, upi: s.pay_upi, card: s.pay_card });
+const payOf = (s: Row) => ({ mode: s.pay_mode, cash: s.pay_cash, upi: s.pay_upi, card: s.pay_card, credit: s.pay_credit || 0 });
 
 function returnRows(db: DB, where: string, ...p: any[]): ReturnRec[] {
   const rs = all(db, `SELECT * FROM returns ${where}`, ...p);
@@ -85,6 +103,11 @@ export function loadSale(db: DB, id: string, owner: boolean): Sale | null {
     cust: { name: s.cust_name, phone: s.cust_phone, gstin: s.cust_gstin },
     returns: returnRows(db, 'WHERE sale_id = ? ORDER BY ts', id),
     returned: returnedFor(db, id),
+    customer: s.customer_id ? (() => {
+      const cu = one(db, 'SELECT name FROM customers WHERE id = ?', s.customer_id);
+      const bal = one(db, 'SELECT COALESCE(SUM(amount), 0) AS b FROM ledger WHERE customer_id = ? AND ts <= ?', s.customer_id, s.ts)!.b as number;
+      return { id: s.customer_id, name: cu?.name ?? s.cust_name, balance: bal };
+    })() : null,
   };
 }
 
@@ -93,14 +116,20 @@ const listQuery = z.object({
   to: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional().or(z.literal('')),
   q: z.string().max(60).optional().default(''),
   by: z.string().max(40).optional().default(''),
-  mode: z.enum(['', 'cash', 'upi', 'card', 'split', 'exchange']).optional().default(''),
+  mode: z.enum(['', 'cash', 'upi', 'card', 'split', 'exchange', 'credit']).optional().default(''),
   limit: z.coerce.number().int().min(1).max(1000).optional().default(300),
 });
 
-export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
+export async function saleRoutes(app: FastifyInstance, deps: Deps) {
+  const { db, bus, tz, requireFeature } = deps;
   app.post('/api/sales', async (req) => {
     const c = need(req);
     const b = saleBody.parse(req.body);
+    const onCredit = b.pay.mode === 'credit' || (b.pay.mode === 'split' && b.pay.credit > 0);
+    // the plan is checked before anything is written; existing pay modes never reach these checks
+    if (onCredit || b.customerId) requireFeature('khata');
+    if (b.quoteId) requireFeature('quotations');
+    if (onCredit && !b.customerId) throw new HttpError(400, 'Choose the customer’s account to sell on credit.');
     const zone = tz();
     const result = tx(db, () => {
       const prods = b.lines.map((l, i) => {
@@ -122,14 +151,30 @@ export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
       }
       const k = calcBill(b.lines.map((l, i) => ({ q: r3(l.q), r: l.rate, g: prods[i].gst })), b.discType, b.discVal, ret?.total ?? 0);
       const due = k.payable;
-      const pay = { mode: b.pay.mode as string, cash: 0, upi: 0, card: 0 };
+      const pay = { mode: b.pay.mode as string, cash: 0, upi: 0, card: 0, credit: 0 };
       let refund = 0;
       if (due > 0) {
         if (b.pay.mode === 'split') {
-          pay.cash = b.pay.cash; pay.upi = b.pay.upi; pay.card = b.pay.card;
-          if (pay.cash + pay.upi + pay.card !== due) throw new HttpError(400, `The split amounts must add up to ₹${(due / 100).toFixed(2)}.`);
+          pay.cash = b.pay.cash; pay.upi = b.pay.upi; pay.card = b.pay.card; pay.credit = b.pay.credit;
+          if (pay.cash + pay.upi + pay.card + pay.credit !== due) throw new HttpError(400, `The split amounts must add up to ₹${(due / 100).toFixed(2)}.`);
         } else (pay as any)[b.pay.mode] = due;
       } else { pay.mode = 'exchange'; refund = -due; }
+      let cust: Row | undefined;
+      if (b.customerId) {
+        cust = one(db, 'SELECT * FROM customers WHERE id = ?', b.customerId);
+        if (!cust || !cust.active) throw new HttpError(404, 'That customer account was not found.');
+      }
+      // a cashier may give credit only within a limit the owner has set; no limit means owner-only credit
+      if (cust && pay.credit > 0 && cust.credit_limit <= 0 && c.me.role !== 'owner') {
+        throw new HttpError(409, `${cust.name} has no credit limit yet, so only the owner can sell to them on credit. Ask the owner to set a limit in Customers.`);
+      }
+      if (cust && pay.credit > 0 && cust.credit_limit > 0) {
+        const owes = balanceOf(db, cust.id);
+        if (owes + pay.credit > cust.credit_limit && !(b.overLimit && c.me.role === 'owner')) {
+          throw new HttpError(409, `This goes over ${cust.name}’s credit limit of ₹${(cust.credit_limit / 100).toFixed(2)} (already owes ₹${(owes / 100).toFixed(2)}). ` +
+            (c.me.role === 'owner' ? 'Allow it to go over the limit, or take more payment now.' : 'Take more payment now, or ask the owner.'));
+        }
+      }
 
       const id = uid('b'), ts = Date.now(), day = dayKey(ts, zone);
       const prefix = (one(db, 'SELECT prefix FROM settings WHERE id = 1')?.prefix as string) || 'INV';
@@ -137,10 +182,21 @@ export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
       let credit: { id: string; no: string } | null = null;
       const no = nextNo(db, 'sales', prefix);
       if (ret) credit = writeReturn(db, c, zone, ret, 'exchange', b.exchange!.reason, { id, no });
-      run(db, `INSERT INTO sales (id, no, day, ts, staff_id, staff_name, sub, disc, round, total, taxable, tax, pay_mode, pay_cash, pay_upi, pay_card, refund, credit_no, credit_amt, cust_name, cust_phone, cust_gstin)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      run(db, `INSERT INTO sales (id, no, day, ts, staff_id, staff_name, sub, disc, round, total, taxable, tax, pay_mode, pay_cash, pay_upi, pay_card, refund, credit_no, credit_amt, cust_name, cust_phone, cust_gstin, pay_credit, customer_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id, no, day, ts, c.me.id, c.me.name, k.sub, k.disc, k.round, k.total, k.taxable, k.tax, pay.mode, pay.cash, pay.upi, pay.card, refund,
-        credit?.no ?? null, ret?.total ?? 0, b.cust.name, b.cust.phone, b.cust.gstin);
+        credit?.no ?? null, ret?.total ?? 0, b.cust.name, b.cust.phone, b.cust.gstin, pay.credit, cust?.id ?? '');
+      // the amount left on credit goes on the customer's account in the same transaction as the bill
+      if (cust && pay.credit > 0) {
+        run(db, `INSERT INTO ledger (customer_id, ts, day, kind, amount, sale_id, ref, mode, note, staff_id, staff_name) VALUES (?, ?, ?, 'sale', ?, ?, ?, '', '', ?, ?)`,
+          cust.id, ts, day, pay.credit, id, no, c.me.id, c.me.name);
+      }
+      if (b.quoteId) {
+        const qt = one(db, 'SELECT status, no FROM quotes WHERE id = ?', b.quoteId);
+        if (!qt) throw new HttpError(404, 'That quotation was not found.');
+        if (qt.status !== 'open') throw new HttpError(409, `Quotation ${qt.no} is already ${qt.status}.`);
+        run(db, `UPDATE quotes SET status = 'billed', sale_id = ? WHERE id = ? AND status = 'open'`, id, b.quoteId);
+      }
       b.lines.forEach((l, i) => {
         const p = prods[i], q = toM(l.q);
         run(db, `INSERT INTO sale_lines (sale_id, i, product_id, name, unit, hsn, q_m, rate, gst, net, tx, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -154,7 +210,7 @@ export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
         .filter((p) => before.get(p.id)! > p.min_m || (p.stock_m <= 0 && before.get(p.id)! > 0));
       return { id, low: low.map((p) => ({ name: p.name as string, out: p.stock_m <= 0 })) };
     });
-    bus.emit(b.exchange ? ['sales', 'returns', 'products', 'stock'] : ['sales', 'products', 'stock']);
+    bus.emit([...(b.exchange ? ['sales', 'returns', 'products', 'stock'] as const : ['sales', 'products', 'stock'] as const), ...(b.customerId ? ['customers'] as const : []), ...(b.quoteId ? ['quotes'] as const : [])]);
     if (result.low.length) {
       const out = result.low.filter((p) => p.out);
       bus.alertOwners({
@@ -162,6 +218,9 @@ export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
         body: `After bill by ${c.me.name}. Open Inventory to reorder.`,
       });
     }
+    // WhatsApp (Pro): the bill goes to the customer if the shop turned that on. The sale is already saved;
+    // this returns at once and can never delay or fail it.
+    autoBill(deps, result.id);
     return { sale: loadSale(db, result.id, c.me.role === 'owner'), low: result.low };
   });
 
@@ -211,15 +270,31 @@ export async function saleRoutes(app: FastifyInstance, { db, bus, tz }: Deps) {
 
   app.post('/api/returns', async (req) => {
     const c = need(req);
-    const b = z.object({ saleId: z.string().min(1), lines: retSel, reason: z.string().trim().max(60).default(''), mode: z.enum(['cash', 'upi']) }).parse(req.body);
+    const b = z.object({ saleId: z.string().min(1).max(40), lines: retSel, reason: z.string().trim().max(60).default(''), mode: z.enum(['cash', 'upi', 'credit']) }).parse(req.body);
+    if (b.mode === 'credit') requireFeature('khata');
     const zone = tz();
     const out = tx(db, () => {
       const r = computeReturn(db, b.saleId, b.lines);
       if (r.total <= 0) throw new HttpError(400, 'Choose what is being returned.');
+      let custId = '';
+      if (b.mode === 'credit') {
+        // only what was left on credit can go back to the account; anything paid now is refunded in cash or UPI
+        const s = one(db, 'SELECT customer_id, pay_credit FROM sales WHERE id = ?', b.saleId)!;
+        if (!s.customer_id || !(s.pay_credit > 0)) throw new HttpError(400, 'This bill was not sold on credit. Refund it in cash or UPI.');
+        const done = one(db, `SELECT COALESCE(SUM(total), 0) AS t FROM returns WHERE sale_id = ? AND mode = 'credit'`, b.saleId)!.t as number;
+        const left = s.pay_credit - done;
+        if (r.total > left) throw new HttpError(409, `Only ₹${(Math.max(0, left) / 100).toFixed(2)} of this bill can still be taken off the customer’s account. Refund the rest in cash or UPI.`);
+        custId = s.customer_id;
+      }
       const w = writeReturn(db, c, zone, r, b.mode, b.reason);
+      if (custId) {
+        const ts = Date.now();
+        run(db, `INSERT INTO ledger (customer_id, ts, day, kind, amount, sale_id, ref, mode, note, staff_id, staff_name) VALUES (?, ?, ?, 'return', ?, ?, ?, '', ?, ?, ?)`,
+          custId, ts, dayKey(ts, zone), -r.total, b.saleId, w.no, `Return against ${r.sale.no}`, c.me.id, c.me.name);
+      }
       return { ...w, total: r.total, lines: r.lines.map(({ gst: _g, cost: _c, ...l }) => l) };
     });
-    bus.emit(['returns', 'sales', 'products', 'stock']);
+    bus.emit(b.mode === 'credit' ? ['returns', 'sales', 'products', 'stock', 'customers'] : ['returns', 'sales', 'products', 'stock']);
     return out;
   });
 }

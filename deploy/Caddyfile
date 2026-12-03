@@ -1,0 +1,7 @@
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:4310 {
+		# live updates between counters are a long-lived stream: pass it through at once
+		flush_interval -1
+	}
+}

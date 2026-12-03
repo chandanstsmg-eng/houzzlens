@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useBoot, useSales, useReturns } from '../api.ts';
-import { PageHead, DateIn, Loading, download, Empty } from '../ui.tsx';
+import { PageHead, DateIn, Loading, download, Empty, SearchBox } from '../ui.tsx';
 import { fmt, fmtD, fmtDT, fmtT, qf, addDays, today, plural } from '../format.ts';
 import { BillModal, payLabel } from './Invoice.tsx';
 import type { SaleSummary } from '../../../shared/types.ts';
+import { useFeature } from '../plan.tsx';
 
 /** Bill rows; clicking one opens the bill (or calls onOpen). */
 export function SalesTable({ rows, onOpen, foot }: { rows?: SaleSummary[]; onOpen?: (s: SaleSummary) => void; foot?: React.ReactNode }) {
@@ -18,7 +19,7 @@ export function SalesTable({ rows, onOpen, foot }: { rows?: SaleSummary[]; onOpe
             <td>{fmtD(s.d)}, {fmtT(s.ts)}</td>
             <td>{s.byName}</td>
             <td>{plural(s.items, 'item')}<span className="sub">{s.first}{s.items > 1 ? ` and ${s.items - 1} more` : ''}</span></td>
-            <td>{payLabel(s.pay)}</td>
+            <td>{payLabel(s.pay).replace(/^./, (c) => c.toUpperCase())}</td>
             <td className="r"><b>{fmt(s.total)}</b></td>
           </tr>
         ))}
@@ -38,6 +39,7 @@ export function Bills() {
   const sales = useSales({ ...f, q: f.q.trim() });
   const rets = useReturns({ q: f.q.trim(), from: f.from, to: f.to, by: f.by });
   const staff = boot.data?.staff || [];
+  const khata = useFeature('khata');
 
   return <>
     <PageHead title="Bills" sub="Open a bill to see it again, print it or start a return.">
@@ -49,12 +51,12 @@ export function Bills() {
         <button type="button" role="tab" aria-selected={tab === 'returns'} onClick={() => setTab('returns')}>Returns</button>
       </div>
       <div className="bar">
-        <label className="fld grow"><span>Search</span><input className="inp" value={f.q} onChange={(e) => set('q')(e.target.value)} placeholder={tab === 'sales' ? 'Bill number, product or customer' : 'Return or bill number'} /></label>
+        <SearchBox value={f.q} onChange={set('q')} placeholder={tab === 'sales' ? 'Search bill number, product or customer…' : 'Search return or bill number…'} />
         <DateIn label="From" value={f.from} onChange={set('from')} max={today()} />
         <DateIn label="Up to" value={f.to} onChange={set('to')} max={today()} />
         <label className="fld"><span>Cashier</span><select className="inp" value={f.by} onChange={(e) => set('by')(e.target.value)}><option value="">Everyone</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         {tab === 'sales' && <label className="fld"><span>Paid by</span><select className="inp" value={f.mode} onChange={(e) => set('mode')(e.target.value)}>
-          <option value="">Any</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="split">Split</option><option value="exchange">Exchange</option></select></label>}
+          <option value="">Any</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="split">Split</option><option value="exchange">Exchange</option>{khata && <option value="credit">Credit</option>}</select></label>}
       </div>
       {tab === 'sales' ? (
         sales.data && !sales.data.rows.length ? <div className="tw"><Empty>No bills match these filters.</Empty></div> :
@@ -65,7 +67,7 @@ export function Bills() {
           <tbody>{!rets.data ? <Loading cols={8} /> : rets.data.rows.length ? rets.data.rows.map((r) => (
             <tr key={r.id}><td><b style={{ fontWeight: 600 }}>{r.no}</b></td><td>{fmtDT(r.ts)}</td><td>{r.saleNo}</td>
               <td>{r.lines.map((l, i) => <div key={i}>{l.n} × {qf(l.q)}{l.restock ? '' : ' (damaged)'}</div>)}</td><td>{r.reason}</td>
-              <td>{r.mode === 'exchange' ? 'Exchange' + (r.exNo ? ', bill ' + r.exNo : '') : r.mode === 'upi' ? 'UPI refund' : 'Cash refund'}</td><td>{r.byName}</td><td className="r"><b>{fmt(r.total)}</b></td></tr>
+              <td>{r.mode === 'exchange' ? 'Exchange' + (r.exNo ? ', bill ' + r.exNo : '') : r.mode === 'credit' ? 'Taken off customer account' : r.mode === 'upi' ? 'UPI refund' : 'Cash refund'}</td><td>{r.byName}</td><td className="r"><b>{fmt(r.total)}</b></td></tr>
           )) : <tr><td colSpan={8}><Empty>No returns in these dates.</Empty></td></tr>}</tbody>
           {rets.data && rets.data.count > 0 && <tfoot><tr><td colSpan={7}>{plural(rets.data.count, 'return')}</td><td className="r">{fmt(rets.data.total)}</td></tr></tfoot>}
         </table></div>

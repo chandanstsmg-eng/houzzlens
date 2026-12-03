@@ -55,11 +55,14 @@ export function Reports() {
             <section className="panel"><header><h2>Money received</h2></header><div className="pad">
               <table className="t"><tbody>
                 <Line l="Cash from bills" v={st.mode.cash} />
+                {st.collected.cash > 0 && <Line l="Cash collected from customer accounts" v={st.collected.cash} />}
                 <Line l="Cash refunds paid out" v={st.refundCash} minus />
                 <Line l="Cash expenses paid" v={st.cashExp} minus />
-                <Line l="Cash that should be in the drawer from this period" v={st.mode.cash - st.refundCash - st.cashExp} b neg />
-                <Line l="UPI received" v={st.mode.upi} />
-                <Line l="Card received" v={st.mode.card} />
+                <Line l="Cash that should be in the drawer from this period" v={st.mode.cash + st.collected.cash - st.refundCash - st.cashExp} b neg />
+                <Line l="UPI received" v={st.mode.upi + st.collected.upi} />
+                <Line l="Card received" v={st.mode.card + st.collected.card} />
+                {st.collected.bank > 0 && <Line l="Bank transfers from customer accounts" v={st.collected.bank} />}
+                {st.credit > 0 && <Line l="Sold on credit (not yet received)" v={st.credit} />}
               </tbody></table>
             </div></section>
           </div>

@@ -3,3 +3,9 @@ dist
 data
 .env
 .git
+.env.*
+!.env.example
+.claude
+tests
+*.log
+galla-test

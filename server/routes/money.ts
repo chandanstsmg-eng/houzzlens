@@ -17,11 +17,15 @@ export function stats(db: DB, from: string, to: string, tz: string): Stats {
   const rLines = all(db, 'SELECT l.*, r.day FROM return_lines l JOIN returns r ON r.id = l.return_id WHERE r.day BETWEEN ? AND ?', from, to);
   const exps = all(db, 'SELECT * FROM expenses WHERE deleted_at IS NULL AND day BETWEEN ? AND ?', from, to);
   const purchases = one(db, 'SELECT COALESCE(SUM(total), 0) AS t FROM stock_in WHERE day BETWEEN ? AND ?', from, to)!.t as number;
+  // Pro khata: dues paid by customers in this period. They are money received, but not sales (the sale was counted when billed).
+  const pays = all(db, `SELECT mode, COALESCE(SUM(-amount), 0) AS t FROM ledger WHERE kind = 'payment' AND day BETWEEN ? AND ? GROUP BY mode`, from, to);
 
   const o = {
     gross: 0, ret: 0, taxable: 0, tax: 0, cogs: 0, round: 0, disc: 0, exp: 0, refundCash: 0, cashExp: 0,
     byDay: {} as Stats['byDay'], byHour: {} as Record<number, number>, mode: { cash: 0, upi: 0, card: 0 },
+    credit: 0, collected: { cash: 0, upi: 0, card: 0, bank: 0 },
   };
+  for (const p of pays) if (p.mode in o.collected) o.collected[p.mode as keyof typeof o.collected] += p.t;
   const staff: Record<string, { id: string; name: string; bills: number; total: number }> = {};
   const prod: Record<string, { id: string; n: string; u: string; q: number; val: number; gp: number }> = {};
   const cat: Record<string, number> = {}, rate: Record<number, { g: number; tx: number; tax: number }> = {}, ecat: Record<string, number> = {};
@@ -31,7 +35,7 @@ export function stats(db: DB, from: string, to: string, tz: string): Stats {
 
   for (const s of sales) {
     o.gross += s.total; o.round += s.round; o.disc += s.disc; o.taxable += s.taxable; o.tax += s.tax;
-    o.mode.cash += s.pay_cash; o.mode.upi += s.pay_upi; o.mode.card += s.pay_card; o.refundCash += s.refund;
+    o.mode.cash += s.pay_cash; o.mode.upi += s.pay_upi; o.mode.card += s.pay_card; o.refundCash += s.refund; o.credit += s.pay_credit || 0;
     const st = (staff[s.staff_id] ||= { id: s.staff_id, name: s.staff_name, bills: 0, total: 0 }); st.bills++; st.total += s.total;
     const dd = day(s.day); dd.sales += s.total; dd.bills++;
     const h = hourOf(s.ts, tz); o.byHour[h] = (o.byHour[h] || 0) + s.total;
@@ -134,9 +138,9 @@ export async function moneyRoutes(app: FastifyInstance, { db, bus, tz, today }: 
     }
     if (kind === 'bills.csv') {
       const rows = all(db, `SELECT * FROM sales WHERE (? IS NULL OR day >= ?) AND (? IS NULL OR day <= ?) ORDER BY ts`, q.from ?? null, q.from ?? null, q.to ?? null, q.to ?? null);
-      return sendCsv(reply, `bills-${q.from ?? 'all'}-to-${q.to ?? t}.csv`, [['Bill', 'Date', 'Time', 'Cashier', 'Customer', 'Customer GSTIN', 'Discount', 'Taxable', 'GST', 'Total', 'Cash', 'UPI', 'Card', 'Paid by']]
+      return sendCsv(reply, `bills-${q.from ?? 'all'}-to-${q.to ?? t}.csv`, [['Bill', 'Date', 'Time', 'Cashier', 'Customer', 'Customer GSTIN', 'Discount', 'Taxable', 'GST', 'Total', 'Cash', 'UPI', 'Card', 'Paid by', 'On credit']]
         .concat(rows.map((s) => [s.no, s.day, new Date(s.ts).toLocaleTimeString('en-IN', { timeZone: tz(), hour: '2-digit', minute: '2-digit' }), s.staff_name, s.cust_name, s.cust_gstin,
-          n2(s.disc), n2(s.taxable), n2(s.tax), n2(s.total), n2(s.pay_cash), n2(s.pay_upi), n2(s.pay_card), s.pay_mode])));
+          n2(s.disc), n2(s.taxable), n2(s.tax), n2(s.total), n2(s.pay_cash), n2(s.pay_upi), n2(s.pay_card), s.pay_mode, n2(s.pay_credit || 0)])));
     }
     if (kind === 'report.csv') {
       if (!q.from || !q.to) throw new HttpError(400, 'Choose the dates for the report.');

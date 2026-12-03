@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useBoot, useProducts, useMoves, useShop, useSuppliers, usePriceHistory, api, invalidate } from '../api.ts';
-import { PageHead, Modal, DlgHead, DateIn, StockPill, stockState, toast, download, Empty, Loading } from '../ui.tsx';
+import { PageHead, Modal, DlgHead, DateIn, StockPill, stockState, toast, download, Empty, Loading, SearchBox } from '../ui.tsx';
 import { fmt, fmt0, fmtDY, fmtDT, qf, rs, today } from '../format.ts';
 import { UNITS, GST_RATES, parseNum, toP, sum, priceFor } from '../../../shared/calc.ts';
 import type { Product } from '../../../shared/types.ts';
@@ -29,7 +29,7 @@ export function Products() {
     </PageHead>
     <div className="pbody">
       <div className="bar">
-        <label className="fld grow"><span>Search</span><input className="inp" autoFocus value={f.q} onChange={(e) => set('q')(e.target.value)} placeholder="Name, code or category" /></label>
+        <SearchBox autoFocus value={f.q} onChange={set('q')} placeholder="Search name, code or category…" />
         <label className="fld"><span>Category</span><select className="inp" value={f.cat} onChange={(e) => set('cat')(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="fld"><span>Stock</span><select className="inp" value={f.status} onChange={(e) => set('status')(e.target.value)}>
           <option value="">Any</option><option value="low">Low stock</option><option value="out">Out of stock</option><option value="ok">In stock</option>{own && <option value="off">Hidden from billing</option>}</select></label>

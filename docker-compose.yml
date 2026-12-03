@@ -1,0 +1,35 @@
+# Production: the app plus Caddy, which gets and renews the HTTPS certificate by itself.
+#   1. point the domain's DNS (A record) at this server; open ports 80 and 443
+#   2. cp .env.example .env  and fill it in (DOMAIN, PUBLIC_URL, PLATFORM_ADMIN_*)
+#   3. docker compose up -d --build
+name: houzzlens
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      TRUST_PROXY: "true"        # Caddy is the one proxy in front
+    volumes:
+      - rivetra-data:/data       # every shop's database and the daily backups
+    expose:
+      - "4310"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, e.g. DOMAIN=billing.example.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+volumes:
+  rivetra-data:
+  caddy-data:
+  caddy-config:
