@@ -116,7 +116,7 @@ export function inWords(paise: number) {
 }
 
 const UNIT_RE = /^(pcs?|nos?|no\.?|kgs?|mtrs?|m|ltrs?|l|box(es)?|bags?|rolls?|pkts?|sets?|pairs?|ft|units?|each|ea)\.?$/i;
-const SKIP_RE = /^(total|sub ?total|grand|cgst|sgst|igst|gst|round|freight|amount in|taxable|net amount|discount|bank|a\/c|ifsc|invoice|bill no|date|gstin|phone|mobile|thank|e\.? ?& ?o\.?e|declaration|terms|signature|for )/i;
+const SKIP_RE = /^(bill(ed)? to|ship(ped)? to|sold to|buyer|consignee|deliver(y|ed)? to|total|sub ?total|grand|cgst|sgst|igst|gst|round|freight|amount in|taxable|net amount|discount|bank|a\/c|ifsc|invoice|bill no|date|gstin|phone|mobile|thank|e\.? ?& ?o\.?e|declaration|terms|signature|for )/i;
 
 /** Pulls item lines out of messy invoice text (OCR, PDF, pasted): finds the description and the
  *  quantity and rate among the numbers, preferring a pair whose product matches an amount on the line. */
@@ -181,7 +181,9 @@ function parseLoose(rows: string[]) {
 /** Read item lines from pasted text, a CSV/Excel sheet, a PDF's text or OCR output. */
 export function parseInvoiceText(text: string) {
   const all = String(text).split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
-  const tabular = all.filter((r) => r.includes('\t') || (r.match(/,/g) || []).length >= 1).length >= all.length * 0.6;
+  // commas inside Indian amounts (18,250.00 or 1,01,933.28) do not make a line comma-separated
+  const cols = (r: string) => r.replace(/(\d),(?=\d)/g, '$1');
+  const tabular = all.filter((r) => r.includes('\t') || (cols(r).match(/,/g) || []).length >= 1).length >= all.length * 0.6;
   const strict = tabular ? parseStrict(all) : [];
   return strict.length ? strict : parseLoose(all);
 }
@@ -253,6 +255,11 @@ export function matchProduct(text: string, products: { id: string; sku: string; 
     // sizes and ratings (6a, 16a, 1.5, 90m) must not contradict
     const pn = pw.filter((w) => /\d/.test(w)), tn = tw.filter((w) => /\d/.test(w));
     if (pn.length && tn.length && !pn.some((w) => tn.includes(w))) continue;
+    // nor the brand: names start with it ("Ambuja Cement PPC" is not "ACC Cement PPC"), so when neither
+    // first word appears anywhere in the other name, they are different products
+    const brandOf = (ws: string[]) => (ws[0] && /^[a-z]{3,}$/.test(ws[0]) ? ws[0] : '');
+    const pb = brandOf(pw), tb = brandOf(tw);
+    if (pb && tb && !tw.some((x) => near(pb, x)) && !pw.some((x) => near(tb, x))) continue;
     const sc = hit / Math.max(pw.length, Math.min(tw.length, pw.length + 3));
     if (sc > score) { score = sc; best = p.id; }
   }

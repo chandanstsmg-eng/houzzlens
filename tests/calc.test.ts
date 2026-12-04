@@ -84,3 +84,50 @@ describe('helpers', () => {
     expect(matchProduct('Something else', ps)).toBeNull();
   });
 });
+
+describe('supplier bill read from a PDF, Indian amounts with commas', () => {
+  it('reads quantity and rate, not the tail of "18,250.00", and skips the totals', () => {
+    const rows = parseInvoiceText([
+      'Bharath Cement Agencies TAX INVOICE',
+      'Item HSN Qty Unit Rate GST % Amount',
+      'UltraTech Cement OPC 53 50 kg 2523 50 bag 365.00 28 18,250.00',
+      'ACC Cement PPC 50 kg 2523 40 bag 345.00 28 13,800.00',
+      'TATA Tiscon TMT Bar 12 mm 7214 500 kg 66.00 18 33,000.00',
+      'TATA Tiscon TMT Bar 8 mm 7214 300 kg 67.50 18 20,250.00',
+      'Binding Wire 18 gauge 7217 25 kg 80.00 18 2,000.00',
+      'Dr. Fixit LW+ 1 ltr 3824 24 ltr 172.22 18 4,133.28',
+      'Ambuja Cement PPC 50 kg 2523 30 bag 350.00 28 10,500.00',
+      'Taxable value 1,01,933.28',
+      'CGST 11,301.50',
+      'Grand Total Rs. 1,24,536.00',
+    ].join('\n'));
+    expect(rows.map((r) => [r.text, r.qty, r.rate])).toEqual([
+      ['UltraTech Cement OPC 53 50 kg', 50, 365],
+      ['ACC Cement PPC 50 kg', 40, 345],
+      ['TATA Tiscon TMT Bar 12 mm', 500, 66],
+      ['TATA Tiscon TMT Bar 8 mm', 300, 67.5],
+      ['Binding Wire 18 gauge', 25, 80],
+      ['Dr. Fixit LW+ 1 ltr', 24, 172.22],
+      ['Ambuja Cement PPC 50 kg', 30, 350],
+    ]);
+  });
+});
+
+describe('matching a bill line to the right brand', () => {
+  const ps = [
+    { id: 'acc', sku: 'AC-CEM', name: 'ACC Cement PPC 50 kg' },
+    { id: 'ut', sku: 'UT-CEM', name: 'UltraTech Cement OPC 53 50 kg' },
+    { id: 'fev', sku: 'FV-1', name: 'Pidilite Fevicol SH 1 kg' },
+  ];
+  it('does not take one brand for another with the same words', () => {
+    expect(matchProduct('Ambuja Cement PPC 50 kg', ps)).toBeNull();
+    expect(matchProduct('ACC Cement PPC 50 kg', ps)).toBe('acc');
+    expect(matchProduct('Ultratech OPC 53 Cement 50kg', ps)).toBe('ut');
+  });
+  it('still matches when the supplier leaves out the maker name', () => {
+    expect(matchProduct('Fevicol SH 1 kg', ps)).toBe('fev');
+  });
+  it('skips the bill-to address line', () => {
+    expect(parseInvoiceText('Bill to: Sri Lakshmi Hardware, Chamrajpet, Bengaluru 560018\nACC Cement PPC 50 kg 2523 40 bag 345.00 28 13,800.00').map((r) => r.text)).toEqual(['ACC Cement PPC 50 kg']);
+  });
+});

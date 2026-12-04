@@ -50,7 +50,9 @@ export async function invoiceRoutes(app: FastifyInstance, { db, today }: Deps) {
       const rows = parseInvoiceText(text);
       if (!rows.length) throw new HttpError(422, 'No product lines with quantities were found. Put one product per line with its quantity, for example: Teflon Tape 12 mm, 50');
       const sid = findSupplier(null);
-      const inv = /(?:invoice|bill|inv)\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9/\-]{2,20})/i.exec(text)?.[1] ?? null;
+      // "Invoice No: BCA-2412" first; a bare "Invoice ABC123" only when the code has a digit (not "TAX INVOICE Mysore")
+      const inv = /(?:invoice|bill|inv)\s*(?:no\.?|number|#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9/\-]{2,20})/i.exec(text)?.[1]
+        ?? /(?:invoice|bill|inv)\s*[:\-]?\s*([A-Z0-9/\-]*\d[A-Z0-9/\-]*)/i.exec(text)?.[1]?.slice(0, 21) ?? null;
       return { supplier: sups.find((s) => s.id === sid)?.name ?? null, supplierId: sid, invoiceNo: inv, date: null, via: 'text',
         lines: rows.slice(0, 200).map((r) => ({ text: r.text.slice(0, 140), qty: r.qty, rate: r.rate, pid: match(r.text, sid) })) };
     };
